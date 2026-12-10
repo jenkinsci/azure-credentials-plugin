@@ -8,7 +8,6 @@ import com.azure.core.credential.TokenCredential;
 import com.azure.core.management.AzureEnvironment;
 import com.azure.core.management.profile.AzureProfile;
 import com.azure.identity.ClientCertificateCredentialBuilder;
-import com.azure.identity.ClientSecretCredential;
 import com.azure.identity.ClientSecretCredentialBuilder;
 import com.azure.identity.ManagedIdentityCredentialBuilder;
 import com.azure.identity.implementation.IdentityClientOptions;
@@ -542,17 +541,10 @@ public class AzureCredentials extends AzureBaseCredentials {
                 Collections.emptyList(),
                 CredentialsMatchers.withId(credentialID));
 
-        ClientSecretCredential credential = null;
+        TokenCredential credential = null;
         if (!azureCredentials.isEmpty()) {
-            AzureCredentials azureCredential = azureCredentials.get(0);
-
-            credential = new ClientSecretCredentialBuilder()
-                    .authorityHost(azureCredential.getAzureEnvironment().getActiveDirectoryEndpoint())
-                    .clientId(azureCredential.getClientId())
-                    .clientSecret(azureCredential.getPlainClientSecret())
-                    .httpClient(HttpClientRetriever.get())
-                    .tenantId(azureCredential.getTenant())
-                    .build();
+            // Handles both a client secret and a certificate (certificateId)
+            credential = getTokenCredential(azureCredentials.get(0));
         }
 
         if (credential == null) {
