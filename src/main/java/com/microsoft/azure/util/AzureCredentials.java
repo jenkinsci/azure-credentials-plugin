@@ -375,6 +375,7 @@ public class AzureCredentials extends AzureBaseCredentials {
                             .authorityHost(profile.getEnvironment().getActiveDirectoryEndpoint())
                             .clientId(getClientId())
                             .pfxCertificate(certificateBytes)
+                            .clientCertificatePassword(Secret.toString(certificate.getPassword()))
                             .tenantId(getTenant())
                             .httpClient(HttpClientRetriever.get())
                             .build();
@@ -582,6 +583,7 @@ public class AzureCredentials extends AzureBaseCredentials {
                 return new ClientCertificateCredentialBuilder()
                         .clientId(azureCredentials.getClientId())
                         .pfxCertificate(certificateBytes)
+                        .clientCertificatePassword(Secret.toString(certificate.getPassword()))
                         .tenantId(azureCredentials.getTenant())
                         .authorityHost(azureCredentials.getAzureEnvironment().getActiveDirectoryEndpoint())
                         .httpClient(HttpClientRetriever.get())
