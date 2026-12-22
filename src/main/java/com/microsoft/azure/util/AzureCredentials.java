@@ -30,6 +30,7 @@ import com.microsoft.jenkins.keyvault.SecretClientCache;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import edu.umd.cs.findbugs.annotations.Nullable;
 import hudson.Extension;
+import hudson.Util;
 import hudson.model.Item;
 import hudson.security.ACL;
 import hudson.util.FormValidation;
@@ -49,6 +50,7 @@ import java.util.Collections;
 import java.util.List;
 import jenkins.model.Jenkins;
 import org.apache.commons.lang3.StringUtils;
+import org.jenkinsci.plugins.plaincredentials.StringCredentials;
 import org.kohsuke.stapler.AncestorInPath;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
@@ -80,6 +82,13 @@ public class AzureCredentials extends AzureBaseCredentials {
          * Used for authentication if {@link #clientSecret} is not provided.
          */
         private String certificateId;
+
+        /**
+         * The ID of a secret text credential that supplies an ID token, such as an OpenID Connect id token.
+         * Used for workload identity federation if neither {@link #clientSecret} nor {@link #certificateId} is
+         * provided.
+         */
+        private String idTokenCredentialsId;
 
         private Secret oauth2TokenEndpoint; // keeping this for backwards compatibility
         private String serviceManagementURL;
@@ -144,6 +153,14 @@ public class AzureCredentials extends AzureBaseCredentials {
 
         public void setCertificateId(String certificateId) {
             this.certificateId = certificateId;
+        }
+
+        public String getIdTokenCredentialsId() {
+            return idTokenCredentialsId;
+        }
+
+        public void setIdTokenCredentialsId(String idTokenCredentialsId) {
+            this.idTokenCredentialsId = Util.fixEmptyAndTrim(idTokenCredentialsId);
         }
 
         /**
@@ -346,7 +363,9 @@ public class AzureCredentials extends AzureBaseCredentials {
                 throw new ValidationException(Messages.Azure_ClientID_Missing());
             }
             String secret = clientSecret.getPlainText();
-            if (StringUtils.isEmpty(secret) && StringUtils.isBlank(certificateId)) {
+            if (StringUtils.isEmpty(secret)
+                    && StringUtils.isBlank(certificateId)
+                    && StringUtils.isBlank(idTokenCredentialsId)) {
                 throw new ValidationException(Messages.Azure_ClientSecret_Missing());
             }
             if (StringUtils.isBlank(getTenant())) {
@@ -359,7 +378,15 @@ public class AzureCredentials extends AzureBaseCredentials {
                 AzureProfile profile = new AzureProfile(getAzureEnvironment());
                 TokenCredential credential;
 
-                if (StringUtils.isEmpty(secret)) {
+                if (StringUtils.isEmpty(secret) && StringUtils.isBlank(certificateId)) {
+                    IdTokenClientAssertion.lookup(idTokenCredentialsId);
+                    credential = IdTokenClientAssertion.buildTokenCredential(
+                            getClientId(),
+                            getTenant(),
+                            profile.getEnvironment().getActiveDirectoryEndpoint(),
+                            idTokenCredentialsId,
+                            HttpClientRetriever.get());
+                } else if (StringUtils.isEmpty(secret)) {
                     StandardCertificateCredentials certificate = getCertificate();
                     if (certificate == null) {
                         throw new ValidationException(Messages.Azure_ClientCertificate_NotFound());
@@ -590,6 +617,20 @@ public class AzureCredentials extends AzureBaseCredentials {
                         .build();
             }
 
+            if (StringUtils.isEmpty(secret) && StringUtils.isNotBlank(azureCredentials.getIdTokenCredentialsId())) {
+                if (!isStoredAtJenkinsRoot(azureCredentials)) {
+                    throw new IllegalStateException(Messages.Azure_IdTokenCredentials_GlobalOnly());
+                }
+                // Fail early with a clear message if the credential is missing; it is looked up again for each token
+                IdTokenClientAssertion.lookup(azureCredentials.getIdTokenCredentialsId());
+                return IdTokenClientAssertion.buildTokenCredential(
+                        azureCredentials.getClientId(),
+                        azureCredentials.getTenant(),
+                        azureCredentials.getAzureEnvironment().getActiveDirectoryEndpoint(),
+                        azureCredentials.getIdTokenCredentialsId(),
+                        HttpClientRetriever.get());
+            }
+
             return new ClientSecretCredentialBuilder()
                     .clientId(azureCredentials.getClientId())
                     .clientSecret(azureCredentials.getPlainClientSecret())
@@ -610,6 +651,25 @@ public class AzureCredentials extends AzureBaseCredentials {
             return credentialBuilder.build();
         }
         throw new RuntimeException(String.format("Unsupported credential: %s", credentials.getId()));
+    }
+
+    /**
+     * Whether these exact credentials are stored in the global credentials of the Jenkins root.
+     * <p>
+     * The ID token used for federated credentials is looked up there, so credentials stored anywhere else (a folder,
+     * a user) must not use it: whoever can configure them could otherwise borrow the identity of the Jenkins root.
+     */
+    private static boolean isStoredAtJenkinsRoot(AzureCredentials azureCredentials) {
+        for (List<Credentials> credentials : SystemCredentialsProvider.getInstance()
+                .getDomainCredentialsMap()
+                .values()) {
+            for (Credentials c : credentials) {
+                if (c == azureCredentials) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static StandardCertificateCredentials getCertificateCredentials(AzureCredentials azureCredentials) {
@@ -655,6 +715,19 @@ public class AzureCredentials extends AzureBaseCredentials {
 
     public String getCertificateId() {
         return data.getCertificateId();
+    }
+
+    /**
+     * Sets the ID of a secret text credential, such as an OpenID Connect id token, whose secret is used as the client
+     * assertion for workload identity federation. Used only if neither a client secret nor a certificate is set.
+     */
+    @DataBoundSetter
+    public void setIdTokenCredentialsId(String idTokenCredentialsId) {
+        this.data.setIdTokenCredentialsId(idTokenCredentialsId);
+    }
+
+    public String getIdTokenCredentialsId() {
+        return data.getIdTokenCredentialsId();
     }
 
     public String getTenant() {
@@ -805,6 +878,7 @@ public class AzureCredentials extends AzureBaseCredentials {
                 @QueryParameter String clientId,
                 @QueryParameter String clientSecret,
                 @QueryParameter String certificateId,
+                @QueryParameter String idTokenCredentialsId,
                 @QueryParameter String tenant,
                 @QueryParameter String azureEnvironmentName,
                 @QueryParameter String serviceManagementURL,
@@ -817,9 +891,14 @@ public class AzureCredentials extends AzureBaseCredentials {
                 owner.checkPermission(Item.CONFIGURE);
             }
 
+            if (owner != null && StringUtils.isNotBlank(idTokenCredentialsId)) {
+                return FormValidation.error(Messages.Azure_IdTokenCredentials_GlobalOnly());
+            }
+
             AzureCredentials.ServicePrincipal servicePrincipal =
                     new AzureCredentials.ServicePrincipal(subscriptionId, clientId, Secret.fromString(clientSecret));
             servicePrincipal.setCertificateId(certificateId);
+            servicePrincipal.setIdTokenCredentialsId(idTokenCredentialsId);
             servicePrincipal.setTenant(tenant);
             servicePrincipal.setAzureEnvironmentName(azureEnvironmentName);
             servicePrincipal.setManagementEndpoint(serviceManagementURL);
@@ -854,6 +933,33 @@ public class AzureCredentials extends AzureBaseCredentials {
             return model.includeCurrentValue(certificateId)
                     .includeAs(Jenkins.getAuthentication2(), owner, StandardCertificateCredentials.class)
                     .includeAs(ACL.SYSTEM2, owner, StandardCertificateCredentials.class);
+        }
+
+        public ListBoxModel doFillIdTokenCredentialsIdItems(
+                @AncestorInPath Item owner, @QueryParameter String idTokenCredentialsId) {
+            StandardListBoxModel model = new StandardListBoxModel();
+            model.add(Messages.Azure_IdTokenCredentials_Select(), "");
+            Jenkins jenkins = Jenkins.get();
+            if (owner != null
+                    || !jenkins.hasPermission(CredentialsProvider.CREATE)
+                            && !jenkins.hasPermission(CredentialsProvider.UPDATE)) {
+                // The ID token is only looked up in the global credentials, and only used from there
+                return model.includeCurrentValue(idTokenCredentialsId);
+            }
+            return model.includeCurrentValue(idTokenCredentialsId)
+                    .includeAs(ACL.SYSTEM2, jenkins, StringCredentials.class);
+        }
+
+        @POST
+        public FormValidation doCheckIdTokenCredentialsId(
+                @AncestorInPath Item owner, @QueryParameter String idTokenCredentialsId) {
+            if (StringUtils.isBlank(idTokenCredentialsId)) {
+                return FormValidation.ok();
+            }
+            if (owner != null) {
+                return FormValidation.error(Messages.Azure_IdTokenCredentials_GlobalOnly());
+            }
+            return FormValidation.ok();
         }
 
         public ListBoxModel doFillAzureEnvironmentNameItems() {
