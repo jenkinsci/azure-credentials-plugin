@@ -33,6 +33,7 @@ import hudson.Extension;
 import hudson.Util;
 import hudson.model.Item;
 import hudson.security.ACL;
+import hudson.security.AccessControlled;
 import hudson.util.FormValidation;
 import hudson.util.ListBoxModel;
 import hudson.util.Secret;
@@ -935,6 +936,7 @@ public class AzureCredentials extends AzureBaseCredentials {
                     .includeAs(ACL.SYSTEM2, owner, StandardCertificateCredentials.class);
         }
 
+        @POST
         public ListBoxModel doFillIdTokenCredentialsIdItems(
                 @AncestorInPath Item owner, @QueryParameter String idTokenCredentialsId) {
             StandardListBoxModel model = new StandardListBoxModel();
@@ -953,7 +955,9 @@ public class AzureCredentials extends AzureBaseCredentials {
         @POST
         public FormValidation doCheckIdTokenCredentialsId(
                 @AncestorInPath Item owner, @QueryParameter String idTokenCredentialsId) {
-            if (StringUtils.isBlank(idTokenCredentialsId)) {
+            AccessControlled context = owner == null ? Jenkins.get() : owner;
+            if (StringUtils.isBlank(idTokenCredentialsId)
+                    || !context.hasAnyPermission(CredentialsProvider.CREATE, CredentialsProvider.UPDATE)) {
                 return FormValidation.ok();
             }
             if (owner != null) {
