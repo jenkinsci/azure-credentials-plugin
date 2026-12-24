@@ -138,6 +138,30 @@ class MigrateTest(unittest.TestCase):
                       the-secret
             """)
 
+    def test_trailing_blank_lines_of_a_kept_block_scalar_move_with_it(self):
+        self.assertMigrates("""
+            - azure:
+                id: "sp"
+                certificateId: ""
+                tenant: "tenant"
+                clientSecret: |+
+                  the-secret
+
+            - azure:
+                id: "other"
+            """, """
+            - azure:
+                id: "sp"
+                authentication:
+                  clientSecret:
+                    secret: |+
+                      the-secret
+
+                tenant: "tenant"
+            - azure:
+                id: "other"
+            """)
+
     def test_other_azure_mappings_are_left_alone(self):
         self.assertEqual([], self.assertUnchanged(yaml("""
             jenkins:

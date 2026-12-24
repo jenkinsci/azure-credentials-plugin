@@ -5,6 +5,8 @@ import com.azure.identity.ClientAssertionCredential;
 import com.azure.identity.ClientAssertionCredentialBuilder;
 import com.cloudbees.plugins.credentials.CredentialsMatchers;
 import com.cloudbees.plugins.credentials.common.StandardCredentials;
+import com.microsoft.azure.util.AzureCredentials;
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.util.Secret;
 import java.util.function.Supplier;
@@ -17,19 +19,29 @@ import org.jenkinsci.plugins.plaincredentials.StringCredentials;
  * plugin.
  * <p>
  * The credential is looked up by ID every time an assertion is needed, because ID tokens are short-lived and the
- * credential may be replaced or removed while an Azure client built from it is still cached.
+ * credential may be replaced or removed while an Azure client built from it is still cached. Each time, the Azure
+ * credentials that use it are checked not to have a broader scope than it, as a replacement may have a narrower one.
  */
 final class IdTokenClientAssertion implements Supplier<String> {
 
     private final String credentialsId;
 
-    IdTokenClientAssertion(String credentialsId) {
+    @CheckForNull
+    private final AzureCredentials azureCredentials;
+
+    /**
+     * @param credentialsId    the ID of the secret text credential that supplies the ID token
+     * @param azureCredentials the Azure credentials that use the ID token, or {@code null} if none do yet, as when the
+     *                         settings of a form are verified
+     */
+    IdTokenClientAssertion(String credentialsId, @CheckForNull AzureCredentials azureCredentials) {
         this.credentialsId = credentialsId;
+        this.azureCredentials = azureCredentials;
     }
 
     @Override
     public String get() {
-        String token = Secret.toString(lookup(credentialsId).getSecret());
+        String token = Secret.toString(idToken().getSecret());
         if (StringUtils.isBlank(token)) {
             throw new IllegalStateException(Messages.Azure_IdTokenCredentials_Empty(credentialsId));
         }
@@ -37,15 +49,33 @@ final class IdTokenClientAssertion implements Supplier<String> {
     }
 
     /**
+     * Finds the secret text credential that supplies the ID token, and checks that the Azure credentials may use it.
+     *
+     * @throws IllegalStateException if there is no such credential, it is not a secret text credential, or the Azure
+     *                               credentials have a broader scope
+     */
+    @NonNull
+    StringCredentials idToken() {
+        StringCredentials idToken = lookup(credentialsId);
+        if (azureCredentials != null) {
+            String problem = IdTokenAuthentication.scopeProblem(azureCredentials.getScope(), idToken);
+            if (problem != null) {
+                throw new IllegalStateException(problem);
+            }
+        }
+        return idToken;
+    }
+
+    /**
      * Builds a credential that authenticates as the given application with an ID token as its client assertion.
      */
-    static ClientAssertionCredential buildTokenCredential(
-            String clientId, String tenant, String authorityHost, String credentialsId, HttpClient httpClient) {
+    ClientAssertionCredential buildTokenCredential(
+            String clientId, String tenant, String authorityHost, HttpClient httpClient) {
         return new ClientAssertionCredentialBuilder()
                 .authorityHost(authorityHost)
                 .clientId(clientId)
                 .tenantId(tenant)
-                .clientAssertion(new IdTokenClientAssertion(credentialsId))
+                .clientAssertion(this)
                 .httpClient(httpClient)
                 .build();
     }

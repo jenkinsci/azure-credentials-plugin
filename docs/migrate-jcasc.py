@@ -204,11 +204,16 @@ class Document:
 
 
 def block_scalar_end(lines, index, end, parent_indent, header):
-    """The index after the content of the block scalar whose header is on lines[index]."""
+    """
+    The index after the content of the block scalar whose header is on lines[index]. Its trailing blank lines are
+    content only if it keeps them (|+, >+).
+    """
     match = BLOCK_SCALAR_HEADER.match(header)
     digit = match and (match.group("first") or match.group("last"))
+    keep = bool(match) and "+" in match.group(0)
     content_indent = parent_indent + int(digit) if digit else None
     j = index + 1
+    content_end = j
     while j < end:
         if lines[j].strip():
             if content_indent is None:
@@ -217,8 +222,9 @@ def block_scalar_end(lines, index, end, parent_indent, header):
                 content_indent = indent_of(lines[j])
             elif indent_of(lines[j]) < content_indent:
                 break
+            content_end = j + 1
         j += 1
-    return j
+    return j if keep else content_end
 
 
 def scalar_lines(lines, start, end):
@@ -249,8 +255,8 @@ def scalar_lines(lines, start, end):
 
 
 def trailing_end(lines, start, end, inner):
-    """The end of lines[start:end] without its trailing blank lines and comments."""
-    while end > start and (not lines[end - 1].strip() or end - 1 not in inner and is_blank_or_comment(lines[end - 1])):
+    """The end of lines[start:end] without its trailing blank lines and comments, other than scalar content."""
+    while end > start and end - 1 not in inner and is_blank_or_comment(lines[end - 1]):
         end -= 1
     return end
 

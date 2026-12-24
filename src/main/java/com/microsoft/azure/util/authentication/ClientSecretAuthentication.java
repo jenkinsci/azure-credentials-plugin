@@ -2,6 +2,8 @@ package com.microsoft.azure.util.authentication;
 
 import com.azure.core.credential.TokenCredential;
 import com.azure.identity.ClientSecretCredentialBuilder;
+import com.microsoft.azure.util.AzureCredentials;
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.model.Item;
@@ -43,7 +45,8 @@ public class ClientSecretAuthentication extends ServicePrincipalAuthentication {
 
     @NonNull
     @Override
-    public TokenCredential createTokenCredential(String clientId, String tenant, String authorityHost) {
+    public TokenCredential createTokenCredential(
+            String clientId, String tenant, String authorityHost, @CheckForNull AzureCredentials credentials) {
         return new ClientSecretCredentialBuilder()
                 .clientId(clientId)
                 .clientSecret(secret.getPlainText())

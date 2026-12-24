@@ -66,15 +66,16 @@ public class IdTokenAuthentication extends ServicePrincipalAuthentication {
 
     @NonNull
     @Override
-    public TokenCredential createTokenCredential(String clientId, String tenant, String authorityHost) {
+    public TokenCredential createTokenCredential(
+            String clientId, String tenant, String authorityHost, @CheckForNull AzureCredentials credentials) {
         if (credentialsId == null) {
             throw new IllegalStateException(com.microsoft.azure.util.Messages.Azure_Authentication_Missing(
                     getDescriptor().getDisplayName()));
         }
+        IdTokenClientAssertion assertion = new IdTokenClientAssertion(credentialsId, credentials);
         // Fail early with a clear message if the credential is missing; it is looked up again for each token
-        IdTokenClientAssertion.lookup(credentialsId);
-        return IdTokenClientAssertion.buildTokenCredential(
-                clientId, tenant, authorityHost, credentialsId, HttpClientRetriever.get());
+        assertion.idToken();
+        return assertion.buildTokenCredential(clientId, tenant, authorityHost, HttpClientRetriever.get());
     }
 
     @Override
@@ -83,10 +84,7 @@ public class IdTokenAuthentication extends ServicePrincipalAuthentication {
             throw new IllegalStateException(Messages.IdTokenAuthentication_GlobalOnly());
         }
         if (credentialsId != null) {
-            String problem = scopeProblem(credentials.getScope(), IdTokenClientAssertion.lookup(credentialsId));
-            if (problem != null) {
-                throw new IllegalStateException(problem);
-            }
+            new IdTokenClientAssertion(credentialsId, credentials).idToken();
         }
     }
 
@@ -95,7 +93,7 @@ public class IdTokenAuthentication extends ServicePrincipalAuthentication {
      * may not be broader than the ID token's.
      */
     @CheckForNull
-    private static String scopeProblem(@CheckForNull CredentialsScope scope, @NonNull StringCredentials idToken) {
+    static String scopeProblem(@CheckForNull CredentialsScope scope, @NonNull StringCredentials idToken) {
         if (scope != CredentialsScope.SYSTEM && idToken.getScope() == CredentialsScope.SYSTEM) {
             return Messages.IdTokenAuthentication_BroaderScope(idToken.getId());
         }

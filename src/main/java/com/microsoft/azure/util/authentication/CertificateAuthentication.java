@@ -6,6 +6,7 @@ import com.cloudbees.plugins.credentials.CredentialsMatchers;
 import com.cloudbees.plugins.credentials.CredentialsProvider;
 import com.cloudbees.plugins.credentials.common.StandardCertificateCredentials;
 import com.cloudbees.plugins.credentials.common.StandardListBoxModel;
+import com.microsoft.azure.util.AzureCredentials;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
@@ -86,14 +87,16 @@ public class CertificateAuthentication extends ServicePrincipalAuthentication {
 
     @NonNull
     @Override
-    public TokenCredential createTokenCredential(String clientId, String tenant, String authorityHost) {
+    public TokenCredential createTokenCredential(
+            String clientId, String tenant, String authorityHost, @CheckForNull AzureCredentials credentials) {
         checkConfigured();
         return createTokenCredential(getCertificate(), clientId, tenant, authorityHost);
     }
 
     @NonNull
     @Override
-    public TokenCredential createSystemTokenCredential(String clientId, String tenant, String authorityHost) {
+    public TokenCredential createSystemTokenCredential(
+            String clientId, String tenant, String authorityHost, @NonNull AzureCredentials credentials) {
         checkConfigured();
         StandardCertificateCredentials certificate = CredentialsMatchers.firstOrNull(
                 systemCredentials(StandardCertificateCredentials.class), CredentialsMatchers.withId(credentialsId));

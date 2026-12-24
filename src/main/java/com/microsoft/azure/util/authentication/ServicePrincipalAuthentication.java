@@ -6,6 +6,7 @@ import com.cloudbees.plugins.credentials.CredentialsMatchers;
 import com.cloudbees.plugins.credentials.SystemCredentialsProvider;
 import com.cloudbees.plugins.credentials.domains.DomainCredentials;
 import com.microsoft.azure.util.AzureCredentials;
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.ExtensionPoint;
 import hudson.model.Describable;
@@ -40,11 +41,14 @@ public abstract class ServicePrincipalAuthentication
      * @param clientId      the application (client) ID
      * @param tenant        the directory (tenant) ID
      * @param authorityHost the Microsoft Entra ID endpoint, such as {@code https://login.microsoftonline.com/}
+     * @param credentials   the Azure credentials that the credential is for, or {@code null} if it is for none yet, as
+     *                      when the settings of a form are verified
      * @return the credential to authenticate Azure clients with
      * @throws IllegalStateException if a credential that the settings refer to is missing or cannot be used
      */
     @NonNull
-    public abstract TokenCredential createTokenCredential(String clientId, String tenant, String authorityHost);
+    public abstract TokenCredential createTokenCredential(
+            String clientId, String tenant, String authorityHost, @CheckForNull AzureCredentials credentials);
 
     /**
      * Like {@link #createTokenCredential}, but looks up any credential that the settings refer to only in the
@@ -55,12 +59,14 @@ public abstract class ServicePrincipalAuthentication
      * @param clientId      the application (client) ID
      * @param tenant        the directory (tenant) ID
      * @param authorityHost the Microsoft Entra ID endpoint, such as {@code https://login.microsoftonline.com/}
+     * @param credentials   the Azure credentials that the credential is for
      * @return the credential to authenticate Azure clients with
      * @throws IllegalStateException if a credential that the settings refer to is missing or cannot be used
      */
     @NonNull
-    public TokenCredential createSystemTokenCredential(String clientId, String tenant, String authorityHost) {
-        return createTokenCredential(clientId, tenant, authorityHost);
+    public TokenCredential createSystemTokenCredential(
+            String clientId, String tenant, String authorityHost, @NonNull AzureCredentials credentials) {
+        return createTokenCredential(clientId, tenant, authorityHost, credentials);
     }
 
     /**

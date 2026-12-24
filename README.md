@@ -110,7 +110,11 @@ Limitations:
   global scope, which builds can use, needs an ID token with the global scope. Give both the system scope unless
   builds need the Azure Service Principal.
 * The `azureServicePrincipal` binding gives builds no client secret for these credentials. To use federation from a
-  build, bind an id token credential of the OpenID Connect Provider plugin directly (its subject is then the job URL)
+  build, the build needs an id token credential of its own, with the global scope, at the Jenkins root or in a folder
+  (one with the system scope cannot be bound in a build). Tokens bound in a build get the *build* claim templates,
+  whose default subject is the job URL, such as `https://your-jenkins/job/my-folder/job/my-job/`, so the app
+  registration needs another federated credential with the issuer of that id token credential (a folder's has the
+  folder in its path, such as `https://your-jenkins/oidc/job/my-folder`) and that subject. Bind the id token
   and run `az login --service-principal -u "$AZURE_CLIENT_ID" -t "$AZURE_TENANT_ID" --federated-token "$ID_TOKEN"`.
 * Plugins that build their own Azure clients from the client secret, instead of calling
   `AzureCredentials.getTokenCredential`, do not support it.

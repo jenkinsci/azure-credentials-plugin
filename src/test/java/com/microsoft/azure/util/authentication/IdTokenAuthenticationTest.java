@@ -22,6 +22,7 @@ import com.cloudbees.plugins.credentials.CredentialsScope;
 import com.cloudbees.plugins.credentials.SystemCredentialsProvider;
 import com.cloudbees.plugins.credentials.domains.DomainRequirement;
 import com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl;
+import com.microsoft.azure.util.AzureCredentials;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.model.ItemGroup;
 import hudson.util.FormValidation;
@@ -60,7 +61,7 @@ class IdTokenAuthenticationTest {
     @Test
     void assertionReadsTheCurrentSecretEachTime(JenkinsRule j) throws Exception {
         addSystemCredentials(new StringCredentialsImpl(CredentialsScope.SYSTEM, "token", "", Secret.fromString("one")));
-        IdTokenClientAssertion assertion = new IdTokenClientAssertion("token");
+        IdTokenClientAssertion assertion = new IdTokenClientAssertion("token", null);
 
         assertEquals("one", assertion.get());
 
@@ -72,7 +73,7 @@ class IdTokenAuthenticationTest {
     @Test
     void missingCredentialGivesClearError(JenkinsRule j) {
         IllegalStateException e =
-                assertThrows(IllegalStateException.class, () -> new IdTokenClientAssertion("missing").get());
+                assertThrows(IllegalStateException.class, () -> new IdTokenClientAssertion("missing", null).get());
         assertThat(e.getMessage(), containsString("'missing' was not found in the global Jenkins credentials"));
     }
 
@@ -82,7 +83,7 @@ class IdTokenAuthenticationTest {
                 new UsernamePasswordCredentialsImpl(CredentialsScope.SYSTEM, "token", "", "user", "password1234"));
 
         IllegalStateException e =
-                assertThrows(IllegalStateException.class, () -> new IdTokenClientAssertion("token").get());
+                assertThrows(IllegalStateException.class, () -> new IdTokenClientAssertion("token", null).get());
         assertThat(e.getMessage(), containsString("'token' is not a Secret text credential"));
     }
 
@@ -91,7 +92,7 @@ class IdTokenAuthenticationTest {
         addSystemCredentials(new StringCredentialsImpl(CredentialsScope.SYSTEM, "token", "", Secret.fromString("")));
 
         IllegalStateException e =
-                assertThrows(IllegalStateException.class, () -> new IdTokenClientAssertion("token").get());
+                assertThrows(IllegalStateException.class, () -> new IdTokenClientAssertion("token", null).get());
         assertThat(e.getMessage(), containsString("'token' supplied an empty token"));
     }
 
@@ -99,8 +100,8 @@ class IdTokenAuthenticationTest {
     void sendsTheIdTokenAsTheClientAssertion(JenkinsRule j) throws Exception {
         addSystemCredentials(new StringCredentialsImpl(CredentialsScope.SYSTEM, "token", "", Secret.fromString("one")));
         FakeEntra entra = new FakeEntra();
-        TokenCredential credential = IdTokenClientAssertion.buildTokenCredential(
-                CLIENT_ID, TENANT, "https://login.microsoftonline.com/", "token", entra);
+        TokenCredential credential = new IdTokenClientAssertion("token", null)
+                .buildTokenCredential(CLIENT_ID, TENANT, "https://login.microsoftonline.com/", entra);
 
         AccessToken token = credential
                 .getToken(new TokenRequestContext().addScopes("https://management.azure.com/.default"))
@@ -127,12 +128,43 @@ class IdTokenAuthenticationTest {
     }
 
     @Test
+    void aReplacedIdTokenWithANarrowerScopeIsRefusedToExistingClients(JenkinsRule j) throws Exception {
+        addSystemCredentials(new StringCredentialsImpl(CredentialsScope.GLOBAL, "token", "", Secret.fromString("one")));
+        AzureCredentials azureCredentials =
+                new AzureCredentials(CredentialsScope.GLOBAL, "sp", "", SUBSCRIPTION, CLIENT_ID);
+        azureCredentials.setTenant(TENANT);
+        azureCredentials.setAuthentication(new IdTokenAuthentication("token"));
+        addSystemCredentials(azureCredentials);
+        FakeEntra entra = new FakeEntra();
+        IdTokenClientAssertion assertion = new IdTokenClientAssertion("token", azureCredentials);
+        TokenCredential credential =
+                assertion.buildTokenCredential(CLIENT_ID, TENANT, "https://login.microsoftonline.com/", entra);
+        credential
+                .getToken(new TokenRequestContext().addScopes("https://management.azure.com/.default"))
+                .block(Duration.ofSeconds(30));
+
+        replaceSystemCredentials(
+                "token", new StringCredentialsImpl(CredentialsScope.SYSTEM, "token", "", Secret.fromString("two")));
+
+        IllegalStateException e = assertThrows(IllegalStateException.class, assertion::get);
+        assertThat(e.getMessage(), containsString("'token' has the System scope"));
+        RuntimeException fromClient = assertThrows(
+                RuntimeException.class,
+                () -> credential
+                        .getToken(new TokenRequestContext().addScopes("https://vault.azure.net/.default"))
+                        .block(Duration.ofSeconds(30)));
+        assertThat(messages(fromClient), containsString("'token' has the System scope"));
+        assertEquals(1, entra.tokenRequests.size());
+        assertEquals("one", entra.tokenRequests.get(0).get("client_assertion"));
+    }
+
+    @Test
     void worksWithAnOpenIdConnectIdToken(JenkinsRule j) throws Exception {
         IdTokenStringCredentials idToken = new IdTokenStringCredentials(CredentialsScope.SYSTEM, "oidc", "");
         idToken.setAudience("api://AzureADTokenExchange");
         addSystemCredentials(idToken);
 
-        String jwt = new IdTokenClientAssertion("oidc").get();
+        String jwt = new IdTokenClientAssertion("oidc", null).get();
 
         String[] parts = jwt.split("\\.");
         assertEquals(3, parts.length);
@@ -155,9 +187,9 @@ class IdTokenAuthenticationTest {
         IdTokenAuthentication.DescriptorImpl descriptor =
                 j.jenkins.getDescriptorByType(IdTokenAuthentication.DescriptorImpl.class);
 
-        assertEquals("jwt", new IdTokenClientAssertion("token").get());
+        assertEquals("jwt", new IdTokenClientAssertion("token", null).get());
         IllegalStateException e =
-                assertThrows(IllegalStateException.class, () -> new IdTokenClientAssertion("elsewhere").get());
+                assertThrows(IllegalStateException.class, () -> new IdTokenClientAssertion("elsewhere", null).get());
         assertThat(e.getMessage(), containsString("'elsewhere' was not found"));
         List<String> offered = optionValues(descriptor.doFillCredentialsIdItems(null, ""));
         assertThat(offered, hasItem("token"));
@@ -259,6 +291,14 @@ class IdTokenAuthenticationTest {
                     new StringCredentialsImpl(CredentialsScope.GLOBAL, "elsewhere", "", Secret.fromString("jwt"));
             return type.isInstance(elsewhere) ? List.of(type.cast(elsewhere)) : List.of();
         }
+    }
+
+    private static String messages(Throwable e) {
+        StringBuilder messages = new StringBuilder();
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            messages.append(t.getMessage()).append('\n');
+        }
+        return messages.toString();
     }
 
     private static List<String> optionValues(ListBoxModel model) {

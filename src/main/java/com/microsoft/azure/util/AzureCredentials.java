@@ -408,24 +408,27 @@ public class AzureCredentials extends AzureBaseCredentials {
         /**
          * Creates the credential that Azure clients authenticate with, according to {@link #getAuthentication()}.
          *
+         * @param credentials the Azure credentials that these settings belong to, or {@code null} if none do yet, as
+         *                    when the settings of a form are verified
          * @throws IllegalStateException if a credential that the authentication refers to is missing or unusable
          */
         @NonNull
-        public TokenCredential createTokenCredential() {
+        public TokenCredential createTokenCredential(@CheckForNull AzureCredentials credentials) {
             return authentication.createTokenCredential(
-                    getClientId(), getTenant(), getAzureEnvironment().getActiveDirectoryEndpoint());
+                    getClientId(), getTenant(), getAzureEnvironment().getActiveDirectoryEndpoint(), credentials);
         }
 
         /**
-         * Like {@link #createTokenCredential()}, but looks up the credentials that the authentication refers to only in
+         * Like {@link #createTokenCredential}, but looks up the credentials that the authentication refers to only in
          * the credentials stored in Jenkins.
          *
+         * @param credentials the Azure credentials that these settings belong to
          * @throws IllegalStateException if a credential that the authentication refers to is missing or unusable
          */
         @NonNull
-        public TokenCredential createSystemTokenCredential() {
+        public TokenCredential createSystemTokenCredential(@NonNull AzureCredentials credentials) {
             return authentication.createSystemTokenCredential(
-                    getClientId(), getTenant(), getAzureEnvironment().getActiveDirectoryEndpoint());
+                    getClientId(), getTenant(), getAzureEnvironment().getActiveDirectoryEndpoint(), credentials);
         }
 
         public boolean validate() throws ValidationException {
@@ -447,7 +450,7 @@ public class AzureCredentials extends AzureBaseCredentials {
                 final String credentialSubscriptionId = getSubscriptionId();
 
                 AzureProfile profile = new AzureProfile(getAzureEnvironment());
-                TokenCredential credential = createTokenCredential();
+                TokenCredential credential = createTokenCredential(null);
 
                 AzureResourceManager azure = AzureResourceManager.configure()
                         .withHttpClient(HttpClientRetriever.get())
@@ -602,7 +605,7 @@ public class AzureCredentials extends AzureBaseCredentials {
         if (!azureCredentials.isEmpty()) {
             AzureCredentials azureCredential = azureCredentials.get(0);
             azureCredential.getAuthentication().checkCanBeUsedBy(azureCredential);
-            credential = azureCredential.data.createSystemTokenCredential();
+            credential = azureCredential.data.createSystemTokenCredential(azureCredential);
         }
 
         if (credential == null) {
@@ -616,7 +619,7 @@ public class AzureCredentials extends AzureBaseCredentials {
         if (credentials instanceof AzureCredentials azureCredentials) {
             ServicePrincipalAuthentication authentication = azureCredentials.getAuthentication();
             authentication.checkCanBeUsedBy(azureCredentials);
-            return azureCredentials.data.createTokenCredential();
+            return azureCredentials.data.createTokenCredential(azureCredentials);
         }
 
         if (credentials instanceof AzureImdsCredentials idmsCredentials) {
