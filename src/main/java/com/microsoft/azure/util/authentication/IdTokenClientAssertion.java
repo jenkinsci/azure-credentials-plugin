@@ -1,4 +1,4 @@
-package com.microsoft.azure.util;
+package com.microsoft.azure.util.authentication;
 
 import com.azure.core.http.HttpClient;
 import com.azure.identity.ClientAssertionCredential;

@@ -1,0 +1,17 @@
+<div>
+    How the service principal proves its identity to Microsoft Entra ID:
+    <dl>
+        <dt>Client secret</dt>
+        <dd>A secret of the application, created under <i>Certificates &amp; secrets</i> &rarr;
+            <i>Client secrets</i> of its app registration.</dd>
+        <dt>Certificate</dt>
+        <dd>A PKCS#12 certificate stored in the Jenkins credentials, whose public part is uploaded under
+            <i>Certificates &amp; secrets</i> &rarr; <i>Certificates</i> of the app registration.</dd>
+        <dt>ID token (federated credential)</dt>
+        <dd>An ID token that Jenkins issues itself, accepted by a federated credential of the app registration
+            (<a href="https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation" target="_blank"
+            rel="noopener noreferrer">workload identity federation</a>), so that no secret or certificate is stored in
+            Jenkins. Only for credentials in the global Jenkins credentials.</dd>
+    </dl>
+    <i>Verify Service Principal</i> tries the settings of the selected authentication.
+</div>

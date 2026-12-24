@@ -11,6 +11,7 @@ import com.cloudbees.plugins.credentials.CredentialsScope;
 import com.cloudbees.plugins.credentials.SecretBytes;
 import com.cloudbees.plugins.credentials.SystemCredentialsProvider;
 import com.cloudbees.plugins.credentials.impl.CertificateCredentialsImpl;
+import com.microsoft.azure.util.authentication.CertificateAuthentication;
 import hudson.util.Secret;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -85,7 +86,7 @@ class AzureCredentialsTest {
         AzureCredentials servicePrincipal = new AzureCredentials(
                 CredentialsScope.GLOBAL, "sp", "", "subscription", "client", Secret.fromString(""));
         servicePrincipal.setTenant(TENANT);
-        servicePrincipal.setCertificateId("cert");
+        servicePrincipal.setAuthentication(new CertificateAuthentication("cert"));
         servicePrincipal.setActiveDirectoryEndpoint("https://127.0.0.1:1/");
 
         SystemCredentialsProvider.getInstance().getCredentials().add(certificate);

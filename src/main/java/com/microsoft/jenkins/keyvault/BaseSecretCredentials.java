@@ -112,9 +112,9 @@ public class BaseSecretCredentials extends BaseStandardCredentials {
                     return model.includeCurrentValue(servicePrincipalId);
                 }
             }
-            return model.includeCurrentValue(servicePrincipalId)
-                    .includeAs(Jenkins.getAuthentication2(), owner, AzureCredentials.class)
-                    .includeAs(ACL.SYSTEM2, owner, AzureCredentials.class);
+            return model.includeAs(Jenkins.getAuthentication2(), owner, AzureCredentials.class)
+                    .includeAs(ACL.SYSTEM2, owner, AzureCredentials.class)
+                    .includeCurrentValue(servicePrincipalId);
         }
     }
 }

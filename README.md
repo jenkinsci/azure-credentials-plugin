@@ -11,13 +11,50 @@ Jenkins plugin to manage Azure credentials.
 It supports the following Azure credential types:
 
 1. [Azure Service Principal](https://docs.microsoft.com/en-us/azure/azure-resource-manager/resource-group-create-service-principal-portal),
-   with the following authentication mechanism:
+   with one of the following kinds of **Authentication**:
     * Client secret
     * Certificate (Add the certificate to Jenkins credentials store and reference it in the Azure Service Principal configuration)
-    * ID token, for [workload identity federation](#workload-identity-federation-no-stored-secret) (no secret or certificate stored in Jenkins)
+    * ID token (federated credential), for [workload identity federation](#workload-identity-federation-no-stored-secret) (no secret or certificate stored in Jenkins)
 1. [Azure Managed Identity (MSI)](https://docs.microsoft.com/en-us/azure/active-directory/msi-overview)
 1. Basic support for [credentials In Azure Key Vault](https://docs.microsoft.com/en-us/azure/key-vault/key-vault-get-started),
 for full support please use the [Azure Key Vault plugin](https://plugins.jenkins.io/azure-keyvault/).
+
+> [!IMPORTANT]
+> The **Authentication** of an Azure Service Principal used to be three separate settings, and the Configuration as
+> Code format changed with it: `clientSecret`, `certificateId` and `idTokenCredentialsId` are now under
+> `authentication`. Saved credentials load as before, but old YAML does not.
+> See [Choosing how an Azure Service Principal authenticates](docs/authentication-migration.md) for the new format,
+> a script that migrates your YAML, and what to back up before upgrading.
+
+## Configuration as Code
+
+```yaml
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - azure:
+              id: "azure-secret"
+              scope: GLOBAL
+              subscriptionId: "00000000-0000-0000-0000-000000000000"
+              clientId: "00000000-0000-0000-0000-000000000000"
+              tenant: "00000000-0000-0000-0000-000000000000"
+              azureEnvironmentName: "Azure"
+              authentication:
+                clientSecret:
+                  secret: "${AZURE_CLIENT_SECRET}"
+          - azure:
+              id: "azure-certificate"
+              scope: GLOBAL
+              subscriptionId: "00000000-0000-0000-0000-000000000000"
+              clientId: "00000000-0000-0000-0000-000000000000"
+              tenant: "00000000-0000-0000-0000-000000000000"
+              authentication:
+                certificate:
+                  credentialsId: "azure-certificate-pfx" # a Certificate credential
+```
+
+For an ID token, see [workload identity federation](#workload-identity-federation-no-stored-secret).
 
 ## Workload identity federation (no stored secret)
 
@@ -49,8 +86,8 @@ Jenkins issues the ID tokens with the [OpenID Connect Provider plugin](https://p
    }'
    ```
 3. Add an **Azure Service Principal** credential to the global credentials with the subscription, client and tenant IDs.
-   Leave **Client Secret** and **Certificate** empty, and select the id token credential under
-   **Or, ID token (federated credential)**. **Verify Service Principal** checks that Entra ID accepts the token.
+   Choose the **ID token (federated credential)** authentication and select the id token credential.
+   **Verify Service Principal** checks that Entra ID accepts the token.
 
 A new ID token is minted each time Azure needs a new access token, so nothing long-lived is stored.
 
@@ -68,7 +105,6 @@ Limitations:
 * Only an Azure Service Principal in the global credentials of the Jenkins root can use an ID token, and the id token
   credential is looked up in the global credentials too. This stops someone who can configure credentials in a folder
   from borrowing the identity of the Jenkins root.
-* The ID token is used only if neither a client secret nor a certificate is set.
 * The `azureServicePrincipal` binding gives builds no client secret for these credentials. To use federation from a
   build, bind an id token credential of the OpenID Connect Provider plugin directly (its subject is then the job URL)
   and run `az login --service-principal -u "$AZURE_CLIENT_ID" -t "$AZURE_TENANT_ID" --federated-token "$ID_TOKEN"`.
@@ -93,7 +129,9 @@ credentials:
               clientId: "00000000-0000-0000-0000-000000000000"
               tenant: "00000000-0000-0000-0000-000000000000"
               azureEnvironmentName: "Azure"
-              idTokenCredentialsId: "azure-id-token"
+              authentication:
+                idToken:
+                  credentialsId: "azure-id-token"
 ```
 
 ## Using AzureCredentials in a job (freestyle / pipeline)
