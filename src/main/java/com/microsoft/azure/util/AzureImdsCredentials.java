@@ -119,14 +119,14 @@ public class AzureImdsCredentials extends AbstractManagedIdentitiesCredentials {
                 @AncestorInPath Item owner,
                 @QueryParameter String subscriptionId,
                 @QueryParameter String clientId,
-                @QueryParameter String azureEnvironmentName) {
+                @QueryParameter String azureEnvName) {
             if (owner == null) {
                 Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             } else {
                 owner.checkPermission(Item.CONFIGURE);
             }
 
-            AzureImdsCredentials imdsCredentials = new AzureImdsCredentials(null, null, null, azureEnvironmentName);
+            AzureImdsCredentials imdsCredentials = new AzureImdsCredentials(null, null, null, azureEnvName);
             if (StringUtils.isNotBlank(subscriptionId)) {
                 imdsCredentials.setSubscriptionId(subscriptionId);
             }
