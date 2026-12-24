@@ -154,6 +154,7 @@ public class IdTokenAuthentication extends ServicePrincipalAuthentication {
             model.add(Messages.IdTokenAuthentication_Select(), "");
             Jenkins jenkins = Jenkins.get();
             if (owner != null
+                    || !jenkins.hasPermission(CredentialsProvider.VIEW)
                     || !jenkins.hasPermission(CredentialsProvider.CREATE)
                             && !jenkins.hasPermission(CredentialsProvider.UPDATE)) {
                 // The ID token is only looked up in the global credentials, and only used from there
@@ -176,6 +177,9 @@ public class IdTokenAuthentication extends ServicePrincipalAuthentication {
             }
             if (owner != null) {
                 return FormValidation.error(Messages.IdTokenAuthentication_GlobalOnly());
+            }
+            if (!Jenkins.get().hasPermission(CredentialsProvider.VIEW)) {
+                return FormValidation.ok();
             }
             String problem = scopeProblem(scope, credentialsId);
             return problem == null ? FormValidation.ok() : FormValidation.error(problem);

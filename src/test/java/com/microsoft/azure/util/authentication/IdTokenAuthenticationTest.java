@@ -25,6 +25,9 @@ import com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl;
 import com.microsoft.azure.util.AzureCredentials;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.model.ItemGroup;
+import hudson.model.User;
+import hudson.security.ACL;
+import hudson.security.ACLContext;
 import hudson.util.FormValidation;
 import hudson.util.ListBoxModel;
 import hudson.util.Secret;
@@ -41,10 +44,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
+import jenkins.model.Jenkins;
 import net.sf.json.JSONObject;
 import org.jenkinsci.plugins.plaincredentials.impl.StringCredentialsImpl;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.TestExtension;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 import org.springframework.security.core.Authentication;
@@ -212,6 +217,32 @@ class IdTokenAuthenticationTest {
         assertEquals(FormValidation.Kind.OK, descriptor.doCheckCredentialsId(null, "token", "SYSTEM").kind);
         assertThat(optionValues(descriptor.doFillCredentialsIdItems(folder, "")), not(hasItem("token")));
         assertThat(optionValues(descriptor.doFillCredentialsIdItems(null, "")), hasItem("token"));
+    }
+
+    @Test
+    void theFormOnlyListsIdTokensToUsersWhoMayViewCredentials(JenkinsRule j) throws Exception {
+        addSystemCredentials(
+                new StringCredentialsImpl(CredentialsScope.SYSTEM, "github-token", "", Secret.fromString("ghp")));
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+        j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
+                .grant(Jenkins.READ, CredentialsProvider.CREATE)
+                .everywhere()
+                .to("creator")
+                .grant(Jenkins.READ, CredentialsProvider.CREATE, CredentialsProvider.VIEW)
+                .everywhere()
+                .to("viewer"));
+        IdTokenAuthentication.DescriptorImpl descriptor =
+                j.jenkins.getDescriptorByType(IdTokenAuthentication.DescriptorImpl.class);
+
+        try (ACLContext ignored = ACL.as2(User.getById("creator", true).impersonate2())) {
+            assertEquals(List.of(""), optionValues(descriptor.doFillCredentialsIdItems(null, "")));
+            assertEquals(FormValidation.Kind.OK, descriptor.doCheckCredentialsId(null, "github-token", "GLOBAL").kind);
+        }
+        try (ACLContext ignored = ACL.as2(User.getById("viewer", true).impersonate2())) {
+            assertEquals(List.of("", "github-token"), optionValues(descriptor.doFillCredentialsIdItems(null, "")));
+            assertEquals(
+                    FormValidation.Kind.ERROR, descriptor.doCheckCredentialsId(null, "github-token", "GLOBAL").kind);
+        }
     }
 
     @Test
