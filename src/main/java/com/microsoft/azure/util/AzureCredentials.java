@@ -612,7 +612,6 @@ public class AzureCredentials extends AzureBaseCredentials {
         TokenCredential credential = null;
         if (!azureCredentials.isEmpty()) {
             AzureCredentials azureCredential = azureCredentials.get(0);
-            azureCredential.getAuthentication().checkCanBeUsedBy(azureCredential);
             credential = azureCredential.data.createSystemTokenCredential(azureCredential);
         }
 
@@ -625,8 +624,6 @@ public class AzureCredentials extends AzureBaseCredentials {
 
     public static TokenCredential getTokenCredential(AzureBaseCredentials credentials) {
         if (credentials instanceof AzureCredentials azureCredentials) {
-            ServicePrincipalAuthentication authentication = azureCredentials.getAuthentication();
-            authentication.checkCanBeUsedBy(azureCredentials);
             return azureCredentials.data.createTokenCredential(azureCredentials);
         }
 

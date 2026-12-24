@@ -44,7 +44,8 @@ public abstract class ServicePrincipalAuthentication
      * @param credentials   the Azure credentials that the credential is for, or {@code null} if it is for none yet, as
      *                      when the settings of a form are verified
      * @return the credential to authenticate Azure clients with
-     * @throws IllegalStateException if a credential that the settings refer to is missing or cannot be used
+     * @throws IllegalStateException if a credential that the settings refer to is missing or cannot be used, or the
+     *                               Azure credentials may not authenticate this way
      */
     @NonNull
     public abstract TokenCredential createTokenCredential(
@@ -68,16 +69,6 @@ public abstract class ServicePrincipalAuthentication
             String clientId, String tenant, String authorityHost, @NonNull AzureCredentials credentials) {
         return createTokenCredential(clientId, tenant, authorityHost, credentials);
     }
-
-    /**
-     * Checks that the given Azure credentials may authenticate this way where they are stored.
-     * <p>
-     * Called before {@link #createTokenCredential} for credentials that are in use. Allows everything by default.
-     *
-     * @param credentials the Azure credentials that use this authentication
-     * @throws IllegalStateException if they may not
-     */
-    public void checkCanBeUsedBy(@NonNull AzureCredentials credentials) {}
 
     /**
      * Whether the endpoint overrides in the advanced settings of the Azure credentials apply when authenticating this

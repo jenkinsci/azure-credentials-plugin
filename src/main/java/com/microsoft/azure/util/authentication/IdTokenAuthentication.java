@@ -75,20 +75,14 @@ public class IdTokenAuthentication extends ServicePrincipalAuthentication {
             throw new IllegalStateException(com.microsoft.azure.util.Messages.Azure_Authentication_Missing(
                     getDescriptor().getDisplayName()));
         }
-        IdTokenClientAssertion assertion = new IdTokenClientAssertion(credentialsId, credentials);
-        // Fail early with a clear message if the credential is missing; it is looked up again for each token
-        assertion.idToken();
-        return assertion.buildTokenCredential(clientId, tenant, authorityHost, HttpClientRetriever.get());
-    }
-
-    @Override
-    public void checkCanBeUsedBy(@NonNull AzureCredentials credentials) {
-        if (!isStoredAtJenkinsRoot(credentials)) {
+        if (credentials != null && !isStoredAtJenkinsRoot(credentials)) {
             throw new IllegalStateException(Messages.IdTokenAuthentication_GlobalOnly());
         }
-        if (credentialsId != null) {
-            new IdTokenClientAssertion(credentialsId, credentials).idToken();
-        }
+        IdTokenClientAssertion assertion = new IdTokenClientAssertion(credentialsId, credentials);
+        // Fail early with a clear message if the credential is missing or out of scope; it is looked up again for
+        // each token
+        assertion.idToken();
+        return assertion.buildTokenCredential(clientId, tenant, authorityHost, HttpClientRetriever.get());
     }
 
     @Override
