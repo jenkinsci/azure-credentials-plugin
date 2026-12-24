@@ -74,6 +74,7 @@ class EndpointOverridesTest {
 
     @Test
     void everyWayOfAuthenticatingWithAnIdTokenUsesTheEnvironmentsAuthorityHost(JenkinsRule j) throws Exception {
+        RecordingIdToken.AUTHORITY_HOSTS.clear();
         AzureCredentials credentials = withOverrides(new RecordingIdToken());
         SystemCredentialsProvider.getInstance()
                 .getCredentials()

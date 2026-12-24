@@ -19,7 +19,8 @@ The file is edited line by line, so comments, ordering, quoting and anchors else
 per line); the contents of block scalars (`|`, `>`) are left alone. Entries that it cannot rewrite safely, such as
 those in flow style (`azure: {id: ..., clientSecret: ...}`), those with merge keys or with anchors, aliases or tags
 on the old settings, and aliases or merge keys whose anchors set the old settings, are reported and left alone.
-Running it on migrated YAML changes nothing. Line endings (LF or CRLF) are kept.
+Running it on migrated YAML changes nothing. Line endings (LF or CRLF) are kept; a file that mixes them is
+handled as LF.
 
 Usage:
     python3 migrate-jcasc.py jenkins.yaml > jenkins.migrated.yaml
@@ -439,7 +440,7 @@ def end_of_flow(lines, index, column):
 
 def migrate(text, filename="<stdin>"):
     """Returns the migrated text, with the line endings of the given text, and the warnings."""
-    if "\r\n" in text:
+    if "\r\n" in text and text.count("\n") == text.count("\r\n"):
         migrated, warnings = migrate(text.replace("\r\n", "\n"), filename)
         return migrated.replace("\n", "\r\n"), warnings
     lines = text.splitlines(keepends=True)

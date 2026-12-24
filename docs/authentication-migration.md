@@ -106,8 +106,9 @@ What it does:
 
 * In every `azure:` entry of a `credentials:` sequence it replaces `clientSecret` and `certificateId` with
   `authentication`, picking the one that older versions used, in the order above. A value counts as empty when it
-  is empty, `null` or `~`, or only a comment, and a value on the lines after its key counts too. It warns about each value it drops, and if the chosen client secret is a variable (`${...}`) that may
-  have been empty at runtime, in which case older versions used the certificate instead.
+  is empty, `null` or `~`, or only a comment, and a value on the lines after its key counts too. It warns about each
+  value it drops, and if the chosen client secret is a variable (`${...}`) that may have been empty at runtime, in
+  which case older versions used the certificate instead.
 * Values are copied as they are, with their quotes, variables and comments; block scalars (`|`, `>`) and values on
   the following lines move along. Lines of a block scalar that start with `#` are part of it, and the lines of a
   quoted scalar, such as a `description` over several lines, are not read as settings.

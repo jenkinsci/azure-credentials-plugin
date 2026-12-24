@@ -77,6 +77,12 @@ class MigrateTest(unittest.TestCase):
             """).replace("\n", "\r\n"), migrated)
         self.assertEqual([], warnings)
 
+    def test_mixed_line_endings_are_left_alone(self):
+        before = "jenkins:\r\n  systemMessage: \"hello\"\n"
+        migrated, warnings = self.migrate(before)
+        self.assertEqual(before, migrated)
+        self.assertEqual([], warnings)
+
     def test_comment_after_the_azure_key(self):
         self.assertEqual([], self.assertMigrates("""
             - azure: # service principal
