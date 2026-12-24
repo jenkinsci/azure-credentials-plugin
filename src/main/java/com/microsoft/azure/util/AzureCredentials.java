@@ -7,28 +7,25 @@ package com.microsoft.azure.util;
 import com.azure.core.credential.TokenCredential;
 import com.azure.core.management.AzureEnvironment;
 import com.azure.core.management.profile.AzureProfile;
-import com.azure.identity.ClientCertificateCredentialBuilder;
-import com.azure.identity.ClientSecretCredentialBuilder;
 import com.azure.identity.ManagedIdentityCredentialBuilder;
-import com.azure.identity.implementation.IdentityClientOptions;
 import com.azure.resourcemanager.AzureResourceManager;
 import com.azure.resourcemanager.resources.models.Subscription;
 import com.azure.security.keyvault.secrets.SecretClient;
 import com.azure.security.keyvault.secrets.SecretClientBuilder;
-import com.cloudbees.plugins.credentials.Credentials;
 import com.cloudbees.plugins.credentials.CredentialsMatchers;
 import com.cloudbees.plugins.credentials.CredentialsProvider;
 import com.cloudbees.plugins.credentials.CredentialsScope;
 import com.cloudbees.plugins.credentials.SystemCredentialsProvider;
-import com.cloudbees.plugins.credentials.common.StandardCertificateCredentials;
-import com.cloudbees.plugins.credentials.common.StandardListBoxModel;
 import com.cloudbees.plugins.credentials.domains.DomainCredentials;
 import com.cloudbees.plugins.credentials.impl.BaseStandardCredentials;
+import com.microsoft.azure.util.authentication.CertificateAuthentication;
+import com.microsoft.azure.util.authentication.ClientSecretAuthentication;
+import com.microsoft.azure.util.authentication.ServicePrincipalAuthentication;
 import com.microsoft.jenkins.credentials.AzureResourceManagerCache;
 import com.microsoft.jenkins.credentials.BlobServiceClientCache;
 import com.microsoft.jenkins.keyvault.SecretClientCache;
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
-import edu.umd.cs.findbugs.annotations.Nullable;
 import hudson.Extension;
 import hudson.model.Item;
 import hudson.security.ACL;
@@ -36,25 +33,14 @@ import hudson.util.FormValidation;
 import hudson.util.ListBoxModel;
 import hudson.util.Secret;
 import io.jenkins.plugins.azuresdk.HttpClientRetriever;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.io.ObjectStreamException;
 import java.io.Serial;
-import java.security.KeyStore;
-import java.security.KeyStoreException;
-import java.security.NoSuchAlgorithmException;
-import java.security.cert.CertificateException;
 import java.util.Collections;
 import java.util.List;
 import jenkins.model.Jenkins;
 import org.apache.commons.lang3.StringUtils;
-import org.kohsuke.stapler.AncestorInPath;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
-import org.kohsuke.stapler.QueryParameter;
-import org.kohsuke.stapler.verb.POST;
-import org.springframework.security.core.Authentication;
 
 public class AzureCredentials extends AzureBaseCredentials {
     public static class ValidationException extends Exception {
@@ -74,10 +60,20 @@ public class AzureCredentials extends AzureBaseCredentials {
 
         private final Secret subscriptionId;
         private final Secret clientId;
-        private final Secret clientSecret;
+
         /**
-         * The ID of the PKCS#12 certificate stored in Jenkins master.
-         * Used for authentication if {@link #clientSecret} is not provided.
+         * How the service principal authenticates. Never {@code null} once constructed or loaded.
+         */
+        private ServicePrincipalAuthentication authentication;
+
+        /**
+         * The client secret, as saved by versions before {@link #authentication}. Converted in {@link #readResolve}.
+         */
+        private Secret clientSecret;
+
+        /**
+         * The ID of the certificate credentials, as saved by versions before {@link #authentication}. Converted in
+         * {@link #readResolve}.
          */
         private String certificateId;
 
@@ -106,12 +102,52 @@ public class AzureCredentials extends AzureBaseCredentials {
         /**
          * After deserialization hook to upgrade legacy service principal data.
          * <p>
+         * Configuration saved before the authentication could be chosen has a client secret and a certificate ID side
+         * by side; it becomes the one that was used: the client secret if it is not empty, else the certificate.
+         * <p>
          * XStream serialization / deserialization used by Jenkins doesn't support objects with  readObject/writeObject
          * defined.
          */
         @Serial
         private Object readResolve() throws ObjectStreamException {
+            if (authentication == null) {
+                authentication = fromLegacy(clientSecret, certificateId);
+            }
+            clientSecret = null;
+            certificateId = null;
             return this;
+        }
+
+        /**
+         * Picks the authentication from the separate settings that older versions had, with their precedence: the
+         * client secret if it is not empty, else the certificate, else an empty client secret.
+         */
+        private static ServicePrincipalAuthentication fromLegacy(Secret clientSecret, String certificateId) {
+            if (clientSecret != null && StringUtils.isNotEmpty(clientSecret.getPlainText())) {
+                return new ClientSecretAuthentication(clientSecret);
+            }
+            if (StringUtils.isNotBlank(certificateId)) {
+                return new CertificateAuthentication(certificateId);
+            }
+            return new ClientSecretAuthentication(clientSecret);
+        }
+
+        /**
+         * How the service principal authenticates.
+         *
+         * @return the authentication, never {@code null}
+         */
+        @NonNull
+        public ServicePrincipalAuthentication getAuthentication() {
+            return authentication;
+        }
+
+        /**
+         * Sets how the service principal authenticates. {@code null} means an empty client secret.
+         */
+        public void setAuthentication(@CheckForNull ServicePrincipalAuthentication authentication) {
+            this.authentication = authentication != null ? authentication : new ClientSecretAuthentication(null);
+            this.azureEnvironment = null;
         }
 
         public String getSubscriptionId() {
@@ -130,49 +166,39 @@ public class AzureCredentials extends AzureBaseCredentials {
             }
         }
 
+        /**
+         * The client secret, if the service principal authenticates with one.
+         *
+         * @return the client secret, or an empty string if it authenticates another way
+         */
         public String getClientSecret() {
-            if (clientSecret == null) {
-                return "";
-            } else {
-                return clientSecret.getPlainText();
-            }
+            Secret secret = getClientSecretOrNull();
+            return secret == null ? "" : secret.getPlainText();
         }
 
-        public String getCertificateId() {
-            return certificateId;
-        }
-
-        public void setCertificateId(String certificateId) {
-            this.certificateId = certificateId;
+        @CheckForNull
+        private Secret getClientSecretOrNull() {
+            return authentication instanceof ClientSecretAuthentication c ? c.getSecret() : null;
         }
 
         /**
-         * Get the certificate configured in the Service Principal.
-         * <p>
-         * Return <code>null</code> if:
-         * <ul>
-         * <li><code>clientSecret</code> is not empty. <code>clientSecret</code> will be used if not empty.</li>
-         * <li><code>certificateId</code> is empty or the given certificate is not found.</li>
-         * </ul>
-         * <p>
+         * The ID of the certificate credentials, if the service principal authenticates with a certificate.
          *
-         * @return the certificate configured in the Service Principal.
+         * @return the ID, or {@code null} if it authenticates another way
          */
-        @Nullable
-        StandardCertificateCredentials getCertificate() {
-            if (StringUtils.isNotEmpty(clientSecret.getPlainText())) {
-                return null;
-            }
-            if (StringUtils.isEmpty(certificateId)) {
-                return null;
-            }
-            StandardCertificateCredentials certificate =
-                    getCredentials(StandardCertificateCredentials.class, certificateId, ACL.SYSTEM2);
-            if (certificate == null) {
-                return getCredentials(
-                        StandardCertificateCredentials.class, certificateId, Jenkins.getAuthentication2());
-            }
-            return certificate;
+        @CheckForNull
+        public String getCertificateId() {
+            return authentication instanceof CertificateAuthentication c ? c.getCredentialsId() : null;
+        }
+
+        /**
+         * Selects the certificate to authenticate with, unless a client secret is set, which takes precedence.
+         *
+         * @deprecated use {@link #setAuthentication} with a {@link CertificateAuthentication}
+         */
+        @Deprecated
+        public void setCertificateId(String certificateId) {
+            setAuthentication(fromLegacy(getClientSecretOrNull(), certificateId));
         }
 
         public String getTenant() {
@@ -191,6 +217,10 @@ public class AzureCredentials extends AzureBaseCredentials {
             return azureEnvironmentName;
         }
 
+        /**
+         * The endpoints of the selected Azure environment, with the overrides applied if the authentication
+         * {@linkplain ServicePrincipalAuthentication#usesEndpointOverrides() uses them}.
+         */
         public AzureEnvironment getAzureEnvironment() {
             if (azureEnvironment != null) {
                 return azureEnvironment;
@@ -198,6 +228,9 @@ public class AzureCredentials extends AzureBaseCredentials {
 
             String envName = getAzureEnvironmentName();
             azureEnvironment = AzureEnvUtil.resolveAzureEnv(envName);
+            if (!authentication.usesEndpointOverrides()) {
+                return azureEnvironment;
+            }
 
             AzureEnvUtil.resolveOverride(azureEnvironment, AzureEnvironment.Endpoint.MANAGEMENT, serviceManagementURL);
             AzureEnvUtil.resolveOverride(
@@ -289,10 +322,13 @@ public class AzureCredentials extends AzureBaseCredentials {
             this.azureEnvironment = null;
         }
 
+        /**
+         * A service principal that authenticates with a client secret.
+         */
         public ServicePrincipal(String subscriptionId, String clientId, Secret clientSecret) {
             this.subscriptionId = Secret.fromString(subscriptionId);
             this.clientId = Secret.fromString(clientId);
-            this.clientSecret = clientSecret != null ? clientSecret : Secret.fromString("");
+            this.authentication = new ClientSecretAuthentication(clientSecret);
             this.tenant = Secret.fromString("");
         }
 
@@ -316,7 +352,7 @@ public class AzureCredentials extends AzureBaseCredentials {
                 String graphEndpoint) {
             this.subscriptionId = Secret.fromString(subscriptionId);
             this.clientId = Secret.fromString(clientId);
-            this.clientSecret = Secret.fromString(clientSecret);
+            this.authentication = new ClientSecretAuthentication(Secret.fromString(clientSecret));
             this.tenant = Secret.fromString(ServicePrincipal.getTenantFromTokenEndpoint(oauth2TokenEndpoint));
             this.serviceManagementURL = StringUtils.trimToNull(serviceManagementURL);
             this.authenticationEndpoint = StringUtils.trimToNull(authenticationEndpoint);
@@ -327,15 +363,45 @@ public class AzureCredentials extends AzureBaseCredentials {
         public ServicePrincipal() {
             this.subscriptionId = Secret.fromString("");
             this.clientId = Secret.fromString("");
-            this.clientSecret = Secret.fromString("");
+            this.authentication = new ClientSecretAuthentication(null);
             this.tenant = Secret.fromString("");
         }
 
+        /**
+         * Whether the subscription ID, client ID, tenant or client secret is blank. Service principals that
+         * authenticate without a client secret count as blank.
+         */
         public boolean isBlank() {
             return StringUtils.isBlank(subscriptionId.getPlainText())
                     || StringUtils.isBlank(clientId.getPlainText())
                     || StringUtils.isBlank(getTenant())
-                    || StringUtils.isBlank(clientSecret.getPlainText());
+                    || StringUtils.isBlank(getClientSecret());
+        }
+
+        /**
+         * Creates the credential that Azure clients authenticate with, according to {@link #getAuthentication()}.
+         *
+         * @param credentials the Azure credentials that these settings belong to, or {@code null} if none do yet, as
+         *                    when the settings of a form are verified
+         * @throws IllegalStateException if a credential that the authentication refers to is missing or unusable
+         */
+        @NonNull
+        public TokenCredential createTokenCredential(@CheckForNull AzureCredentials credentials) {
+            return authentication.createTokenCredential(
+                    getClientId(), getTenant(), getAzureEnvironment().getActiveDirectoryEndpoint(), credentials);
+        }
+
+        /**
+         * Like {@link #createTokenCredential}, but looks up the credentials that the authentication refers to only in
+         * the credentials stored in Jenkins.
+         *
+         * @param credentials the Azure credentials that these settings belong to
+         * @throws IllegalStateException if a credential that the authentication refers to is missing or unusable
+         */
+        @NonNull
+        public TokenCredential createSystemTokenCredential(@NonNull AzureCredentials credentials) {
+            return authentication.createSystemTokenCredential(
+                    getClientId(), getTenant(), getAzureEnvironment().getActiveDirectoryEndpoint(), credentials);
         }
 
         public boolean validate() throws ValidationException {
@@ -345,9 +411,9 @@ public class AzureCredentials extends AzureBaseCredentials {
             if (StringUtils.isBlank(clientId.getPlainText())) {
                 throw new ValidationException(Messages.Azure_ClientID_Missing());
             }
-            String secret = clientSecret.getPlainText();
-            if (StringUtils.isEmpty(secret) && StringUtils.isBlank(certificateId)) {
-                throw new ValidationException(Messages.Azure_ClientSecret_Missing());
+            if (!authentication.isConfigured()) {
+                throw new ValidationException(Messages.Azure_Authentication_Missing(
+                        authentication.getDescriptor().getDisplayName()));
             }
             if (StringUtils.isBlank(getTenant())) {
                 throw new ValidationException(Messages.Azure_OAuthToken_Malformed());
@@ -357,38 +423,7 @@ public class AzureCredentials extends AzureBaseCredentials {
                 final String credentialSubscriptionId = getSubscriptionId();
 
                 AzureProfile profile = new AzureProfile(getAzureEnvironment());
-                TokenCredential credential;
-
-                if (StringUtils.isEmpty(secret)) {
-                    StandardCertificateCredentials certificate = getCertificate();
-                    if (certificate == null) {
-                        throw new ValidationException(Messages.Azure_ClientCertificate_NotFound());
-                    }
-
-                    byte[] pkcs12Bytes = getPfxBytes(certificate.getKeyStore(), certificate.getPassword());
-                    ByteArrayInputStream certificateBytes = new ByteArrayInputStream(pkcs12Bytes);
-
-                    IdentityClientOptions identityClientOptions = new IdentityClientOptions();
-                    identityClientOptions.setHttpClient(HttpClientRetriever.get());
-
-                    credential = new ClientCertificateCredentialBuilder()
-                            .authorityHost(profile.getEnvironment().getActiveDirectoryEndpoint())
-                            .clientId(getClientId())
-                            .pfxCertificate(certificateBytes)
-                            .clientCertificatePassword(Secret.toString(certificate.getPassword()))
-                            .tenantId(getTenant())
-                            .httpClient(HttpClientRetriever.get())
-                            .build();
-
-                } else {
-                    credential = new ClientSecretCredentialBuilder()
-                            .authorityHost(profile.getEnvironment().getActiveDirectoryEndpoint())
-                            .clientId(getClientId())
-                            .clientSecret(getClientSecret())
-                            .tenantId(getTenant())
-                            .httpClient(HttpClientRetriever.get())
-                            .build();
-                }
+                TokenCredential credential = createTokenCredential(null);
 
                 AzureResourceManager azure = AzureResourceManager.configure()
                         .withHttpClient(HttpClientRetriever.get())
@@ -400,24 +435,10 @@ public class AzureCredentials extends AzureBaseCredentials {
                         return true;
                     }
                 }
-            } catch (RuntimeException
-                    | CertificateException
-                    | KeyStoreException
-                    | IOException
-                    | NoSuchAlgorithmException e) {
+            } catch (RuntimeException e) {
                 throw new ValidationException(Messages.Azure_CantValidate() + ": " + e.getMessage(), e);
             }
             throw new ValidationException(Messages.Azure_Invalid_SubscriptionId());
-        }
-
-        private static byte[] getPfxBytes(KeyStore ks, Secret password)
-                throws CertificateException, KeyStoreException, IOException, NoSuchAlgorithmException {
-            String plainTextPassword = Secret.toString(password);
-
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            ks.store(out, plainTextPassword.toCharArray());
-
-            return out.toByteArray();
         }
 
         private static final int TOKEN_ENDPOINT_URL_ENDPOINT_POSTION = 3;
@@ -450,7 +471,18 @@ public class AzureCredentials extends AzureBaseCredentials {
         data = new ServicePrincipal(subscriptionId, clientId, Secret.fromString(clientSecret));
     }
 
+    /**
+     * Azure credentials that authenticate with an empty client secret until {@link #setAuthentication} is called.
+     */
     @DataBoundConstructor
+    public AzureCredentials(
+            CredentialsScope scope, String id, String description, String subscriptionId, String clientId) {
+        this(scope, id, description, subscriptionId, clientId, (Secret) null);
+    }
+
+    /**
+     * Azure credentials that authenticate with a client secret.
+     */
     public AzureCredentials(
             CredentialsScope scope,
             String id,
@@ -544,8 +576,8 @@ public class AzureCredentials extends AzureBaseCredentials {
 
         TokenCredential credential = null;
         if (!azureCredentials.isEmpty()) {
-            // Handles both a client secret and a certificate (certificateId)
-            credential = getTokenCredential(azureCredentials.get(0));
+            AzureCredentials azureCredential = azureCredentials.get(0);
+            credential = azureCredential.data.createSystemTokenCredential(azureCredential);
         }
 
         if (credential == null) {
@@ -555,48 +587,9 @@ public class AzureCredentials extends AzureBaseCredentials {
         return credential;
     }
 
-    private static <T extends Credentials> T getCredentials(
-            Class<T> type, String certificateId, Authentication authentication) {
-        return CredentialsMatchers.firstOrNull(
-                CredentialsProvider.lookupCredentialsInItemGroup(
-                        type, Jenkins.get(), authentication, Collections.emptyList()),
-                CredentialsMatchers.withId(certificateId));
-    }
-
     public static TokenCredential getTokenCredential(AzureBaseCredentials credentials) {
         if (credentials instanceof AzureCredentials azureCredentials) {
-            String secret = azureCredentials.getPlainClientSecret();
-            if (StringUtils.isEmpty(secret) && StringUtils.isNotBlank(azureCredentials.getCertificateId())) {
-                StandardCertificateCredentials certificate = getCertificateCredentials(azureCredentials);
-
-                byte[] pkcs12Bytes;
-                try {
-                    pkcs12Bytes = ServicePrincipal.getPfxBytes(certificate.getKeyStore(), certificate.getPassword());
-                } catch (CertificateException | KeyStoreException | IOException | NoSuchAlgorithmException e) {
-                    throw new RuntimeException(e);
-                }
-                ByteArrayInputStream certificateBytes = new ByteArrayInputStream(pkcs12Bytes);
-
-                IdentityClientOptions identityClientOptions = new IdentityClientOptions();
-                identityClientOptions.setHttpClient(HttpClientRetriever.get());
-
-                return new ClientCertificateCredentialBuilder()
-                        .clientId(azureCredentials.getClientId())
-                        .pfxCertificate(certificateBytes)
-                        .clientCertificatePassword(Secret.toString(certificate.getPassword()))
-                        .tenantId(azureCredentials.getTenant())
-                        .authorityHost(azureCredentials.getAzureEnvironment().getActiveDirectoryEndpoint())
-                        .httpClient(HttpClientRetriever.get())
-                        .build();
-            }
-
-            return new ClientSecretCredentialBuilder()
-                    .clientId(azureCredentials.getClientId())
-                    .clientSecret(azureCredentials.getPlainClientSecret())
-                    .tenantId(azureCredentials.getTenant())
-                    .authorityHost(azureCredentials.getAzureEnvironment().getActiveDirectoryEndpoint())
-                    .httpClient(HttpClientRetriever.get())
-                    .build();
+            return azureCredentials.data.createTokenCredential(azureCredentials);
         }
 
         if (credentials instanceof AzureImdsCredentials idmsCredentials) {
@@ -612,21 +605,6 @@ public class AzureCredentials extends AzureBaseCredentials {
         throw new RuntimeException(String.format("Unsupported credential: %s", credentials.getId()));
     }
 
-    private static StandardCertificateCredentials getCertificateCredentials(AzureCredentials azureCredentials) {
-        String certificateId = azureCredentials.getCertificateId();
-        StandardCertificateCredentials certificate =
-                getCredentials(StandardCertificateCredentials.class, certificateId, ACL.SYSTEM2);
-        if (certificate == null) {
-            certificate =
-                    getCredentials(StandardCertificateCredentials.class, certificateId, Jenkins.getAuthentication2());
-        }
-
-        if (certificate == null) {
-            throw new RuntimeException("Couldn't find certificate: " + azureCredentials.getCertificateId());
-        }
-        return certificate;
-    }
-
     public static TokenCredential getCredentialById(Item owner, String credentialId) {
         return getTokenCredential(AzureCredentialUtil.getCredential(owner, credentialId));
     }
@@ -640,19 +618,63 @@ public class AzureCredentials extends AzureBaseCredentials {
         return data.clientId.getPlainText();
     }
 
-    public Secret getClientSecret() {
-        return data.clientSecret;
+    /**
+     * How these credentials authenticate.
+     *
+     * @return the authentication, never {@code null}
+     */
+    @NonNull
+    public ServicePrincipalAuthentication getAuthentication() {
+        return data.getAuthentication();
     }
 
-    public String getPlainClientSecret() {
-        return data.clientSecret.getPlainText();
-    }
-
+    /**
+     * Sets how these credentials authenticate: with a {@link ClientSecretAuthentication client secret}, a
+     * {@link CertificateAuthentication certificate} or an
+     * {@link com.microsoft.azure.util.authentication.IdTokenAuthentication ID token}. {@code null} means an empty
+     * client secret.
+     */
     @DataBoundSetter
+    public void setAuthentication(@CheckForNull ServicePrincipalAuthentication authentication) {
+        this.data.setAuthentication(authentication);
+    }
+
+    /**
+     * The client secret, if these credentials authenticate with one.
+     *
+     * @return the client secret, or an empty secret if they authenticate another way
+     */
+    @NonNull
+    public Secret getClientSecret() {
+        Secret secret = data.getClientSecretOrNull();
+        return secret != null ? secret : Secret.fromString("");
+    }
+
+    /**
+     * The client secret, if these credentials authenticate with one.
+     *
+     * @return the client secret, or an empty string if they authenticate another way
+     */
+    public String getPlainClientSecret() {
+        return data.getClientSecret();
+    }
+
+    /**
+     * Selects the certificate to authenticate with, unless a client secret is set, which takes precedence.
+     *
+     * @deprecated use {@link #setAuthentication} with a {@link CertificateAuthentication}
+     */
+    @Deprecated
     public void setCertificateId(String certificateId) {
         this.data.setCertificateId(certificateId);
     }
 
+    /**
+     * The ID of the certificate credentials, if these credentials authenticate with a certificate.
+     *
+     * @return the ID, or {@code null} if they authenticate another way
+     */
+    @CheckForNull
     public String getCertificateId() {
         return data.getCertificateId();
     }
@@ -798,19 +820,32 @@ public class AzureCredentials extends AzureBaseCredentials {
             return "Azure Service Principal";
         }
 
-        @POST
-        public FormValidation doVerifyConfiguration(
-                @AncestorInPath Item owner,
-                @QueryParameter String subscriptionId,
-                @QueryParameter String clientId,
-                @QueryParameter String clientSecret,
-                @QueryParameter String certificateId,
-                @QueryParameter String tenant,
-                @QueryParameter String azureEnvironmentName,
-                @QueryParameter String serviceManagementURL,
-                @QueryParameter String authenticationEndpoint,
-                @QueryParameter String resourceManagerEndpoint,
-                @QueryParameter String graphEndpoint) {
+        /**
+         * The authentication that new credentials start with in the form: a client secret.
+         */
+        public ServicePrincipalAuthentication getDefaultAuthentication() {
+            return new ClientSecretAuthentication(null);
+        }
+
+        /**
+         * Checks that Azure accepts a service principal with the given settings, for the <em>Verify Service
+         * Principal</em> button of each kind of {@link ServicePrincipalAuthentication}. Checks permissions first.
+         *
+         * @param owner the item whose credentials are being configured, or {@code null} for the Jenkins root
+         * @param authentication how the service principal authenticates
+         * @return whether Azure accepted it, or why not
+         */
+        public static FormValidation verifyConfiguration(
+                Item owner,
+                ServicePrincipalAuthentication authentication,
+                String subscriptionId,
+                String clientId,
+                String tenant,
+                String azureEnvironmentName,
+                String serviceManagementURL,
+                String authenticationEndpoint,
+                String resourceManagerEndpoint,
+                String graphEndpoint) {
             if (owner == null) {
                 Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             } else {
@@ -818,8 +853,8 @@ public class AzureCredentials extends AzureBaseCredentials {
             }
 
             AzureCredentials.ServicePrincipal servicePrincipal =
-                    new AzureCredentials.ServicePrincipal(subscriptionId, clientId, Secret.fromString(clientSecret));
-            servicePrincipal.setCertificateId(certificateId);
+                    new AzureCredentials.ServicePrincipal(subscriptionId, clientId, (Secret) null);
+            servicePrincipal.setAuthentication(authentication);
             servicePrincipal.setTenant(tenant);
             servicePrincipal.setAzureEnvironmentName(azureEnvironmentName);
             servicePrincipal.setManagementEndpoint(serviceManagementURL);
@@ -833,27 +868,6 @@ public class AzureCredentials extends AzureBaseCredentials {
             }
 
             return FormValidation.ok(Messages.Azure_Config_Success());
-        }
-
-        public ListBoxModel doFillCertificateIdItems(
-                @AncestorInPath Item owner, @QueryParameter("certificateId") String certificateId) {
-            StandardListBoxModel model = new StandardListBoxModel();
-            model.add(Messages.Azure_Credentials_Select(), "");
-            if (owner == null) {
-                if (!Jenkins.get().hasPermission(CredentialsProvider.CREATE)
-                        && !Jenkins.get().hasPermission(CredentialsProvider.UPDATE)) {
-                    return model.includeCurrentValue(certificateId);
-                }
-            } else {
-                if (!owner.hasPermission(CredentialsProvider.CREATE)
-                        && !owner.hasPermission(CredentialsProvider.UPDATE)) {
-                    return model.includeCurrentValue(certificateId);
-                }
-            }
-
-            return model.includeCurrentValue(certificateId)
-                    .includeAs(Jenkins.getAuthentication2(), owner, StandardCertificateCredentials.class)
-                    .includeAs(ACL.SYSTEM2, owner, StandardCertificateCredentials.class);
         }
 
         public ListBoxModel doFillAzureEnvironmentNameItems() {

@@ -1,10 +1,14 @@
 <div>
-    Override the Azure Active Directory endpoint for the selected Azure environment.<br/>
+    Override the Microsoft Entra ID endpoint, also called the authority host, that issues tokens for the selected
+    Azure environment.<br/>
+    <br/>
+    Applies to client secrets and certificates only. With an ID token (federated credential), the endpoints of the
+    selected Azure environment are used, and the overrides are ignored.<br/>
     <br/>
     The default endpoint for each environment is:
     <ul>
         <li>Azure - https://login.microsoftonline.com/</li>
         <li>Azure China - https://login.chinacloudapi.cn/</li>
-        <li>Azure US Government - https://login-us.microsoftonline.com/</li>
+        <li>Azure US Government - https://login.microsoftonline.us/</li>
     </ul>
 </div>
