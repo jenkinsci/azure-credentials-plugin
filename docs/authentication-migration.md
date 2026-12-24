@@ -140,14 +140,23 @@ Check the result with `--check`, and by loading it into a test controller before
 
 Plugins that use these credentials keep working:
 
-* `AzureCredentials.getTokenCredential`, `getCredentialById`, `getSystemCredentialById` and `getServicePrincipal`
-  build or return the same as before, for every kind.
+* `AzureCredentials.getTokenCredential`, `getCredentialById` and `getServicePrincipal` build or return the same as
+  before, for every kind.
+* `getSystemCredentialById` builds the same as before for client secrets. For a certificate, it now looks only in
+  the global credentials of the Jenkins root, without asking other credentials providers, as it already did for the
+  Azure credentials themselves. Release 444.v97d1a_0335484 looked the certificate up through every credentials
+  provider, as the system and then as the current user, so a certificate that is only in another provider, such as
+  Azure Key Vault, or in the user's own credentials is no longer found there. `getTokenCredential` and
+  `getCredentialById` still look it up as before.
 * `getClientSecret()` and `getPlainClientSecret()` return the client secret when the credentials authenticate with
   one, and an empty secret or string otherwise, as before.
 * `getCertificateId()` returns the ID when a certificate is selected, and `null` otherwise.
 * The constructor that takes a `Secret clientSecret` still creates credentials with a client secret.
   `setCertificateId` is deprecated but still works with the old precedence: it selects the certificate unless a
   non-empty client secret is already selected.
+* The form methods `AzureCredentials.DescriptorImpl.doVerifyConfiguration`, with the client secret and certificate
+  as parameters, and `doFillCertificateIdItems` are gone: each kind of authentication has its own
+  `doVerifyConfiguration`, and the certificate kind its own `doFillCredentialsIdItems`.
 * New code should use `getAuthentication()` and `setAuthentication(ServicePrincipalAuthentication)` with
   `ClientSecretAuthentication`, `CertificateAuthentication` or `IdTokenAuthentication`, from the package
   `com.microsoft.azure.util.authentication`. Other plugins can add kinds by extending
