@@ -19,7 +19,7 @@ The file is edited line by line, so comments, ordering, quoting and anchors else
 per line); the contents of block scalars (`|`, `>`) are left alone. Entries that it cannot rewrite safely, such as
 those in flow style (`azure: {id: ..., clientSecret: ...}`), those with merge keys or with anchors, aliases or tags
 on the old settings, and aliases or merge keys whose anchors set the old settings, are reported and left alone.
-Running it on migrated YAML changes nothing.
+Running it on migrated YAML changes nothing. Line endings (LF or CRLF) are kept.
 
 Usage:
     python3 migrate-jcasc.py jenkins.yaml > jenkins.migrated.yaml
@@ -438,7 +438,10 @@ def end_of_flow(lines, index, column):
 
 
 def migrate(text, filename="<stdin>"):
-    """Returns the migrated text and the warnings."""
+    """Returns the migrated text, with the line endings of the given text, and the warnings."""
+    if "\r\n" in text:
+        migrated, warnings = migrate(text.replace("\r\n", "\n"), filename)
+        return migrated.replace("\n", "\r\n"), warnings
     lines = text.splitlines(keepends=True)
     if lines and not lines[-1].endswith("\n"):
         lines[-1] += "\n"
@@ -552,6 +555,8 @@ def main():
     mode.add_argument("--check", action="store_true",
                       help="only report whether anything would change or needs checking by hand")
     args = parser.parse_args()
+    sys.stdin.reconfigure(newline="")
+    sys.stdout.reconfigure(newline="")
 
     changed = False
     warned = False
@@ -562,7 +567,7 @@ def main():
         if source == "-":
             text = sys.stdin.read()
         else:
-            with open(source, encoding="utf-8") as f:
+            with open(source, encoding="utf-8", newline="") as f:
                 text = f.read()
         migrated, warnings = migrate(text, "<stdin>" if source == "-" else source)
         for warning in warnings:
@@ -578,7 +583,7 @@ def main():
                 print(f"{source}: needs checking by hand", file=sys.stderr)
         elif args.in_place:
             if migrated != text:
-                with open(source, "w", encoding="utf-8") as f:
+                with open(source, "w", encoding="utf-8", newline="") as f:
                     f.write(migrated)
                 print(f"{source}: migrated", file=sys.stderr)
         else:

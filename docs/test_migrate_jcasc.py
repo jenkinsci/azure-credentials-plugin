@@ -61,6 +61,22 @@ class MigrateTest(unittest.TestCase):
                           "takes precedence"], warnings)
         self.assertUnchanged(expected)
 
+    def test_crlf_line_endings_are_kept(self):
+        before = credentials("""
+            - azure:
+                id: "sp"
+                clientSecret: "the-secret"
+            """).replace("\n", "\r\n")
+        migrated, warnings = self.migrate(before)
+        self.assertEqual(credentials("""
+            - azure:
+                id: "sp"
+                authentication:
+                  clientSecret:
+                    secret: "the-secret"
+            """).replace("\n", "\r\n"), migrated)
+        self.assertEqual([], warnings)
+
     def test_comment_after_the_azure_key(self):
         self.assertEqual([], self.assertMigrates("""
             - azure: # service principal
@@ -599,10 +615,12 @@ class CommandLineTest(unittest.TestCase):
     def run_script(self, *args, text):
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, "jenkins.yaml")
-            with open(path, "w", encoding="utf-8") as f:
+            with open(path, "w", encoding="utf-8", newline="") as f:
                 f.write(text)
-            result = subprocess.run([sys.executable, SCRIPT, *args, path], capture_output=True, text=True)
-            with open(path, encoding="utf-8") as f:
+            result = subprocess.run([sys.executable, SCRIPT, *args, path], capture_output=True)
+            result.stdout = result.stdout.decode("utf-8")
+            result.stderr = result.stderr.decode("utf-8")
+            with open(path, encoding="utf-8", newline="") as f:
                 return result, f.read()
 
     def test_check_fails_when_something_needs_checking_by_hand(self):
@@ -634,6 +652,28 @@ class CommandLineTest(unittest.TestCase):
             result, after = self.run_script("--in-place", text=f.read())
         with open(os.path.join(FIXTURES, "migrated.yaml"), encoding="utf-8") as f:
             self.assertEqual(f.read(), after)
+        self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_crlf_line_endings_are_kept(self):
+        before = credentials("""
+            - azure:
+                id: "sp"
+                certificateId: "cert"
+            """).replace("\n", "\r\n")
+        after = credentials("""
+            - azure:
+                id: "sp"
+                authentication:
+                  certificate:
+                    credentialsId: "cert"
+            """).replace("\n", "\r\n")
+        result, _ = self.run_script(text=before)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(after, result.stdout)
+        result, in_place = self.run_script("--in-place", text=before)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(after, in_place)
+        result, _ = self.run_script("--check", text=after)
         self.assertEqual(0, result.returncode, result.stderr)
 
 
