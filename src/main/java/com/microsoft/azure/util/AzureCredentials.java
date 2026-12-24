@@ -20,7 +20,6 @@ import com.cloudbees.plugins.credentials.domains.DomainCredentials;
 import com.cloudbees.plugins.credentials.impl.BaseStandardCredentials;
 import com.microsoft.azure.util.authentication.CertificateAuthentication;
 import com.microsoft.azure.util.authentication.ClientSecretAuthentication;
-import com.microsoft.azure.util.authentication.IdTokenAuthentication;
 import com.microsoft.azure.util.authentication.ServicePrincipalAuthentication;
 import com.microsoft.jenkins.credentials.AzureResourceManagerCache;
 import com.microsoft.jenkins.credentials.BlobServiceClientCache;
@@ -78,12 +77,6 @@ public class AzureCredentials extends AzureBaseCredentials {
          */
         private String certificateId;
 
-        /**
-         * The ID of the ID token credentials, as saved by versions before {@link #authentication}. Converted in
-         * {@link #readResolve}.
-         */
-        private String idTokenCredentialsId;
-
         private Secret oauth2TokenEndpoint; // keeping this for backwards compatibility
         private String serviceManagementURL;
         private Secret tenant;
@@ -109,9 +102,8 @@ public class AzureCredentials extends AzureBaseCredentials {
         /**
          * After deserialization hook to upgrade legacy service principal data.
          * <p>
-         * Configuration saved before the authentication could be chosen has a client secret, a certificate ID and an
-         * ID token credentials ID side by side; it becomes the one that was used: the client secret if it is not
-         * empty, else the certificate, else the ID token.
+         * Configuration saved before the authentication could be chosen has a client secret and a certificate ID side
+         * by side; it becomes the one that was used: the client secret if it is not empty, else the certificate.
          * <p>
          * XStream serialization / deserialization used by Jenkins doesn't support objects with  readObject/writeObject
          * defined.
@@ -119,28 +111,23 @@ public class AzureCredentials extends AzureBaseCredentials {
         @Serial
         private Object readResolve() throws ObjectStreamException {
             if (authentication == null) {
-                authentication = fromLegacy(clientSecret, certificateId, idTokenCredentialsId);
+                authentication = fromLegacy(clientSecret, certificateId);
             }
             clientSecret = null;
             certificateId = null;
-            idTokenCredentialsId = null;
             return this;
         }
 
         /**
          * Picks the authentication from the separate settings that older versions had, with their precedence: the
-         * client secret if it is not empty, else the certificate, else the ID token, else an empty client secret.
+         * client secret if it is not empty, else the certificate, else an empty client secret.
          */
-        private static ServicePrincipalAuthentication fromLegacy(
-                Secret clientSecret, String certificateId, String idTokenCredentialsId) {
+        private static ServicePrincipalAuthentication fromLegacy(Secret clientSecret, String certificateId) {
             if (clientSecret != null && StringUtils.isNotEmpty(clientSecret.getPlainText())) {
                 return new ClientSecretAuthentication(clientSecret);
             }
             if (StringUtils.isNotBlank(certificateId)) {
                 return new CertificateAuthentication(certificateId);
-            }
-            if (StringUtils.isNotBlank(idTokenCredentialsId)) {
-                return new IdTokenAuthentication(idTokenCredentialsId);
             }
             return new ClientSecretAuthentication(clientSecret);
         }
@@ -211,29 +198,7 @@ public class AzureCredentials extends AzureBaseCredentials {
          */
         @Deprecated
         public void setCertificateId(String certificateId) {
-            setAuthentication(fromLegacy(getClientSecretOrNull(), certificateId, getIdTokenCredentialsId()));
-        }
-
-        /**
-         * The ID of the secret text credentials that supply the ID token, if the service principal authenticates
-         * with an ID token.
-         *
-         * @return the ID, or {@code null} if it authenticates another way
-         */
-        @CheckForNull
-        public String getIdTokenCredentialsId() {
-            return authentication instanceof IdTokenAuthentication c ? c.getCredentialsId() : null;
-        }
-
-        /**
-         * Selects the ID token to authenticate with, unless a client secret or a certificate is set, which take
-         * precedence.
-         *
-         * @deprecated use {@link #setAuthentication} with an {@link IdTokenAuthentication}
-         */
-        @Deprecated
-        public void setIdTokenCredentialsId(String idTokenCredentialsId) {
-            setAuthentication(fromLegacy(getClientSecretOrNull(), getCertificateId(), idTokenCredentialsId));
+            setAuthentication(fromLegacy(getClientSecretOrNull(), certificateId));
         }
 
         public String getTenant() {
@@ -665,8 +630,9 @@ public class AzureCredentials extends AzureBaseCredentials {
 
     /**
      * Sets how these credentials authenticate: with a {@link ClientSecretAuthentication client secret}, a
-     * {@link CertificateAuthentication certificate} or an {@link IdTokenAuthentication ID token}.
-     * {@code null} means an empty client secret.
+     * {@link CertificateAuthentication certificate} or an
+     * {@link com.microsoft.azure.util.authentication.IdTokenAuthentication ID token}. {@code null} means an empty
+     * client secret.
      */
     @DataBoundSetter
     public void setAuthentication(@CheckForNull ServicePrincipalAuthentication authentication) {
@@ -711,29 +677,6 @@ public class AzureCredentials extends AzureBaseCredentials {
     @CheckForNull
     public String getCertificateId() {
         return data.getCertificateId();
-    }
-
-    /**
-     * Selects the secret text credential, such as an OpenID Connect id token, whose secret is used as the client
-     * assertion for workload identity federation, unless a client secret or a certificate is set, which take
-     * precedence.
-     *
-     * @deprecated use {@link #setAuthentication} with an {@link IdTokenAuthentication}
-     */
-    @Deprecated
-    public void setIdTokenCredentialsId(String idTokenCredentialsId) {
-        this.data.setIdTokenCredentialsId(idTokenCredentialsId);
-    }
-
-    /**
-     * The ID of the secret text credentials that supply the ID token, if these credentials authenticate with an ID
-     * token.
-     *
-     * @return the ID, or {@code null} if they authenticate another way
-     */
-    @CheckForNull
-    public String getIdTokenCredentialsId() {
-        return data.getIdTokenCredentialsId();
     }
 
     public String getTenant() {

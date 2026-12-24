@@ -57,7 +57,6 @@ class AzureCredentialsConfigurationAsCodeTest {
                 "oidc",
                 assertInstanceOf(IdTokenAuthentication.class, federated.getAuthentication())
                         .getCredentialsId());
-        assertEquals("oidc", federated.getIdTokenCredentialsId());
         assertInstanceOf(ClientAssertionCredential.class, AzureCredentials.getSystemCredentialById("federated"));
 
         assertEquals("another-secret", credentials("secret-wins").getPlainClientSecret());
@@ -81,7 +80,6 @@ class AzureCredentialsConfigurationAsCodeTest {
                     reconfigured.getAuthentication().getClass());
             assertEquals(credentials.getPlainClientSecret(), reconfigured.getPlainClientSecret());
             assertEquals(credentials.getCertificateId(), reconfigured.getCertificateId());
-            assertEquals(credentials.getIdTokenCredentialsId(), reconfigured.getIdTokenCredentialsId());
             assertEquals(credentials.getTenant(), reconfigured.getTenant());
         }
 

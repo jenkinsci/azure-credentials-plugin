@@ -236,7 +236,7 @@ class MigrateTest(unittest.TestCase):
                 - credentials:
                   - azure:
                       id: "sp"
-                      idTokenCredentialsId: "oidc"
+                      certificateId: "cert"
             """)
         migrated, warnings = self.migrate(before)
         self.assertEqual(yaml("""
@@ -247,8 +247,8 @@ class MigrateTest(unittest.TestCase):
                   - azure:
                       id: "sp"
                       authentication:
-                        idToken:
-                          credentialsId: "oidc"
+                        certificate:
+                          credentialsId: "cert"
             """), migrated)
         self.assertEqual([], warnings)
 
@@ -299,8 +299,8 @@ class MigrateTest(unittest.TestCase):
                   - credentials:
                       - azure: *sp
             """)
-        self.assertEqual(["jenkins.yaml:8: is an alias of *sp, which sets clientSecret or certificateId or "
-                          "idTokenCredentialsId; migrate it by hand"], self.assertUnchanged(text))
+        self.assertEqual(["jenkins.yaml:8: is an alias of *sp, which sets clientSecret or certificateId; "
+                          "migrate it by hand"], self.assertUnchanged(text))
 
     def test_an_alias_without_an_anchor_is_reported(self):
         warnings = self.assertUnchanged(credentials("""
@@ -322,8 +322,8 @@ class MigrateTest(unittest.TestCase):
                           <<: *defaults
                           id: "sp"
             """)
-        self.assertEqual(["credentials sp: merges *defaults, which sets clientSecret or certificateId or "
-                          "idTokenCredentialsId; migrate it by hand"], self.assertUnchanged(text))
+        self.assertEqual(["credentials sp: merges *defaults, which sets clientSecret or certificateId; "
+                          "migrate it by hand"], self.assertUnchanged(text))
 
     def test_a_merge_key_without_old_settings(self):
         text = yaml("""
@@ -369,7 +369,7 @@ class MigrateTest(unittest.TestCase):
             credentials:
               system:
                 domainCredentials: [{credentials: [
-                  {azure: {id: "sp", idTokenCredentialsId: "oidc"}}]}]
+                  {azure: {id: "sp", certificateId: "cert"}}]}]
             """))
         self.assertEqual(["jenkins.yaml:3: azure: entry in flow style; migrate it by hand"], warnings)
 
@@ -398,7 +398,7 @@ class MigrateTest(unittest.TestCase):
         warnings = self.assertUnchanged(yaml("""
             credentials:
               system:
-                domainCredentials: [{"credentials":[{"azure":{"id":"sp","idTokenCredentialsId":"oidc"}}]}]
+                domainCredentials: [{"credentials":[{"azure":{"id":"sp","certificateId":"cert"}}]}]
             """))
         self.assertEqual(["jenkins.yaml:3: azure: entry in flow style; migrate it by hand"], warnings)
 
@@ -468,7 +468,7 @@ class MigrateTest(unittest.TestCase):
                           id: "sp"
             """)
         self.assertEqual(["credentials sp: merges *defaults, which refers to *base, which sets clientSecret or "
-                          "certificateId or idTokenCredentialsId; migrate it by hand"], self.assertUnchanged(text))
+                          "certificateId; migrate it by hand"], self.assertUnchanged(text))
 
     def test_merges_that_refer_to_each_other_end(self):
         text = yaml("""
@@ -500,11 +500,11 @@ class MigrateTest(unittest.TestCase):
                           certificateId: "cert"
                       - azure: *sp
             """)
-        self.assertEqual(["credentials sp: merges *defaults, which sets clientSecret or certificateId or "
-                          "idTokenCredentialsId; migrate it by hand",
+        self.assertEqual(["credentials sp: merges *defaults, which sets clientSecret or certificateId; "
+                          "migrate it by hand",
                           "credentials sp: has a merge key (<<) and certificateId; migrate it by hand",
-                          "jenkins.yaml:11: is an alias of *sp, which sets clientSecret or certificateId or "
-                          "idTokenCredentialsId; migrate it by hand"], self.assertUnchanged(text))
+                          "jenkins.yaml:11: is an alias of *sp, which sets clientSecret or certificateId; "
+                          "migrate it by hand"], self.assertUnchanged(text))
 
     def test_an_entry_with_a_merge_without_old_settings_and_old_settings_is_left_alone(self):
         text = yaml("""

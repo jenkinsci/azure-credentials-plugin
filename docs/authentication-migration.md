@@ -8,9 +8,9 @@ An **Azure Service Principal** credential has an **Authentication** setting with
 | Certificate                       | `credentialsId`: the ID of a certificate credential          | `certificate`  |
 | ID token (federated credential)   | `credentialsId`: the ID of a secret text credential (ID token) | `idToken`      |
 
-Older versions showed the three side by side, as *Client Secret*, *Or, Certificate* and *Or, ID token (federated
-credential)*, and used the first one that was filled in. Now only one is saved, and the form shows only its
-settings.
+Older versions showed the client secret and the certificate side by side, as *Client Secret* and *Or,
+Certificate*, and used the client secret if it was filled in. Now only one is saved, and the form shows only its
+settings. The ID token is new.
 
 The endpoint overrides in the advanced settings (*Override Management Endpoint*, *Override Microsoft Entra ID
 Endpoint*, *Override Resource Manager Endpoint* and *Override Graph Endpoint*) apply to client secrets and
@@ -23,15 +23,14 @@ Credentials saved by older versions load as they are, with the authentication th
 
 1. the client secret, if it is not empty,
 2. else the certificate, if one is selected,
-3. else the ID token, if one is selected,
-4. else an empty client secret.
+3. else an empty client secret.
 
 The settings that were not used are dropped the next time the credentials are saved.
 
 ## Configuration as Code
 
-The JCasC format changed and old YAML no longer loads: `clientSecret`, `certificateId` and `idTokenCredentialsId`
-are now under `authentication`.
+The JCasC format changed and old YAML no longer loads: `clientSecret` and `certificateId` are now under
+`authentication`.
 
 Before:
 
@@ -53,13 +52,6 @@ credentials:
               subscriptionId: "00000000-0000-0000-0000-000000000000"
               clientId: "00000000-0000-0000-0000-000000000000"
               certificateId: "azure-certificate-pfx"
-              tenant: "00000000-0000-0000-0000-000000000000"
-          - azure:
-              id: "azure-federated"
-              scope: GLOBAL
-              subscriptionId: "00000000-0000-0000-0000-000000000000"
-              clientId: "00000000-0000-0000-0000-000000000000"
-              idTokenCredentialsId: "azure-id-token"
               tenant: "00000000-0000-0000-0000-000000000000"
 ```
 
@@ -88,15 +80,14 @@ credentials:
                 certificate:
                   credentialsId: "azure-certificate-pfx"
               tenant: "00000000-0000-0000-0000-000000000000"
-          - azure:
-              id: "azure-federated"
-              scope: GLOBAL
-              subscriptionId: "00000000-0000-0000-0000-000000000000"
-              clientId: "00000000-0000-0000-0000-000000000000"
+```
+
+An ID token is set the same way, with `idToken` and the `credentialsId` of the secret text credential:
+
+```yaml
               authentication:
                 idToken:
                   credentialsId: "azure-id-token"
-              tenant: "00000000-0000-0000-0000-000000000000"
 ```
 
 Without `authentication`, the credentials authenticate with an empty client secret, which Entra ID rejects.
@@ -113,11 +104,10 @@ python3 migrate-jcasc.py --check jenkins.yaml                   # exit status 1 
 
 What it does:
 
-* In every `azure:` entry of a `credentials:` sequence it replaces `clientSecret`, `certificateId` and
-  `idTokenCredentialsId` with `authentication`, picking the one that older versions used, in the order above. A
-  value counts as empty when it is empty, `null` or `~`, or only a comment, and a value on the lines after its key
-  counts too. It warns about each value it drops, and if the chosen client secret is a variable (`${...}`) that may
-  have been empty at runtime, in which case older versions used the certificate or the ID token instead.
+* In every `azure:` entry of a `credentials:` sequence it replaces `clientSecret` and `certificateId` with
+  `authentication`, picking the one that older versions used, in the order above. A value counts as empty when it
+  is empty, `null` or `~`, or only a comment, and a value on the lines after its key counts too. It warns about each value it drops, and if the chosen client secret is a variable (`${...}`) that may
+  have been empty at runtime, in which case older versions used the certificate instead.
 * Values are copied as they are, with their quotes, variables and comments; block scalars (`|`, `>`) and values on
   the following lines move along. Lines of a block scalar that start with `#` are part of it, and the lines of a
   quoted scalar, such as a `description` over several lines, are not read as settings.
@@ -154,12 +144,10 @@ Plugins that use these credentials keep working:
   build or return the same as before, for every kind.
 * `getClientSecret()` and `getPlainClientSecret()` return the client secret when the credentials authenticate with
   one, and an empty secret or string otherwise, as before.
-* `getCertificateId()` and `getIdTokenCredentialsId()` return the ID when that kind is selected, and `null`
-  otherwise.
+* `getCertificateId()` returns the ID when a certificate is selected, and `null` otherwise.
 * The constructor that takes a `Secret clientSecret` still creates credentials with a client secret.
-  `setCertificateId` and `setIdTokenCredentialsId` are deprecated but still work with the old precedence: they
-  select the certificate or the ID token unless a kind that took precedence before (a non-empty client secret, or a
-  certificate over an ID token) is already selected.
+  `setCertificateId` is deprecated but still works with the old precedence: it selects the certificate unless a
+  non-empty client secret is already selected.
 * New code should use `getAuthentication()` and `setAuthentication(ServicePrincipalAuthentication)` with
   `ClientSecretAuthentication`, `CertificateAuthentication` or `IdTokenAuthentication`, from the package
   `com.microsoft.azure.util.authentication`. Other plugins can add kinds by extending
@@ -167,7 +155,7 @@ Plugins that use these credentials keep working:
 
 ## Downgrading
 
-Older versions cannot read credentials saved in the new format: they lose their client secret, certificate or ID
-token, and may fail to load them. Back up `$JENKINS_HOME/credentials.xml` (and the credentials of folders and users,
-in their `config.xml` files) before you upgrade, and restore the backup if you go back to an older version. Keep a
-copy of your old JCasC YAML too.
+Older versions cannot read credentials saved in the new format: they lose their client secret or certificate, and
+may fail to load them; they cannot use ID tokens at all. Back up `$JENKINS_HOME/credentials.xml` (and the
+credentials of folders and users, in their `config.xml` files) before you upgrade, and restore the backup if you go
+back to an older version. Keep a copy of your old JCasC YAML too.

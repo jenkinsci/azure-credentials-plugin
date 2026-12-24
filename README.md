@@ -20,9 +20,9 @@ It supports the following Azure credential types:
 for full support please use the [Azure Key Vault plugin](https://plugins.jenkins.io/azure-keyvault/).
 
 > [!IMPORTANT]
-> The **Authentication** of an Azure Service Principal used to be three separate settings, and the Configuration as
-> Code format changed with it: `clientSecret`, `certificateId` and `idTokenCredentialsId` are now under
-> `authentication`. Saved credentials load as before, but old YAML does not.
+> The **Authentication** of an Azure Service Principal used to be two separate settings, and the Configuration as
+> Code format changed with it: `clientSecret` and `certificateId` are now under `authentication`. Saved credentials
+> load as before, but old YAML does not.
 > See [Choosing how an Azure Service Principal authenticates](docs/authentication-migration.md) for the new format,
 > a script that migrates your YAML, and what to back up before upgrading.
 

@@ -79,12 +79,15 @@ class AzureCredentialsFormTest {
 
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
             submit(j, wc, id, kind(IdTokenAuthentication.class).element("credentialsId", "oidc"));
-            assertEquals("oidc", credentials(id).getIdTokenCredentialsId());
+            assertEquals(
+                    "oidc",
+                    assertInstanceOf(
+                                    IdTokenAuthentication.class, credentials(id).getAuthentication())
+                            .getCredentialsId());
             assertEquals("", credentials(id).getPlainClientSecret());
 
             submit(j, wc, id, kind(CertificateAuthentication.class).element("credentialsId", "cert"));
             assertEquals("cert", credentials(id).getCertificateId());
-            assertNull(credentials(id).getIdTokenCredentialsId());
 
             submit(j, wc, id, kind(ClientSecretAuthentication.class).element("secret", "new-secret"));
             assertEquals("new-secret", credentials(id).getPlainClientSecret());

@@ -52,46 +52,33 @@ class AzureCredentialsFederatedTest {
     void gettersDescribeTheSelectedAuthentication(JenkinsRule j) {
         AzureCredentials credentials = federated("sp", "token");
 
-        assertEquals("token", credentials.getIdTokenCredentialsId());
         assertNull(credentials.getCertificateId());
         assertEquals("", credentials.getPlainClientSecret());
         assertEquals("", credentials.getClientSecret().getPlainText());
 
         credentials.setAuthentication(new CertificateAuthentication("cert"));
         assertEquals("cert", credentials.getCertificateId());
-        assertNull(credentials.getIdTokenCredentialsId());
 
         credentials.setAuthentication(new ClientSecretAuthentication(Secret.fromString("secret")));
         assertEquals("secret", credentials.getPlainClientSecret());
         assertNull(credentials.getCertificateId());
-        assertNull(credentials.getIdTokenCredentialsId());
     }
 
     @Test
     @SuppressWarnings("deprecation")
-    void theOldSettersKeepTheirPrecedence(JenkinsRule j) throws Exception {
-        addSystemCredentials(new StringCredentialsImpl(CredentialsScope.SYSTEM, "token", "", Secret.fromString("jwt")));
+    void theOldCertificateSetterKeepsItsPrecedence(JenkinsRule j) throws Exception {
         AzureCredentials credentials = new AzureCredentials(
                 CredentialsScope.GLOBAL, "sp", "", SUBSCRIPTION, CLIENT_ID, Secret.fromString("secret"));
         credentials.setTenant(TENANT);
-        credentials.setIdTokenCredentialsId("token");
         credentials.setCertificateId("cert");
         addSystemCredentials(credentials);
 
-        // A client secret wins over a certificate and an ID token
+        // A client secret wins over a certificate
         assertInstanceOf(ClientSecretAuthentication.class, credentials.getAuthentication());
         assertInstanceOf(ClientSecretCredential.class, AzureCredentials.getSystemCredentialById("sp"));
 
-        // A certificate wins over an ID token, whichever is set first
         AzureCredentials noSecret =
                 new AzureCredentials(CredentialsScope.GLOBAL, "x", "", SUBSCRIPTION, CLIENT_ID, (Secret) null);
-        noSecret.setCertificateId("cert");
-        noSecret.setIdTokenCredentialsId("token");
-        assertEquals("cert", noSecret.getCertificateId());
-        assertNull(noSecret.getIdTokenCredentialsId());
-
-        noSecret = new AzureCredentials(CredentialsScope.GLOBAL, "x", "", SUBSCRIPTION, CLIENT_ID, (Secret) null);
-        noSecret.setIdTokenCredentialsId("token");
         noSecret.setCertificateId("cert");
         assertEquals("cert", noSecret.getCertificateId());
     }

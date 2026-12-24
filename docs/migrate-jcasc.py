@@ -11,12 +11,8 @@ Credentials plugin to the `authentication` setting:
                                             certificate:
                                               credentialsId: "my-certificate"
 
-    idTokenCredentialsId: "id-token"  ->  authentication:
-                                            idToken:
-                                              credentialsId: "id-token"
-
-When more than one of them is set, the one that older versions used is kept, as they did: the client secret if it
-is not empty, else the certificate, else the ID token. The others are dropped, with a warning.
+When both are set, the one that older versions used is kept, as they did: the client secret if it is not empty, else
+the certificate. The other is dropped, with a warning.
 
 The file is edited line by line, so comments, ordering, quoting and anchors elsewhere stay as they are. Only
 `azure:` entries of a `credentials:` sequence are changed, and only those written as block mappings (one setting
@@ -36,12 +32,11 @@ import argparse
 import re
 import sys
 
-OLD_KEYS = ("clientSecret", "certificateId", "idTokenCredentialsId")
+OLD_KEYS = ("clientSecret", "certificateId")
 # old key: (symbol of the kind, its setting)
 KINDS = {
     "clientSecret": ("clientSecret", "secret"),
     "certificateId": ("certificate", "credentialsId"),
-    "idTokenCredentialsId": ("idToken", "credentialsId"),
 }
 
 EMPTY = ("", "''", '""', "~", "null", "Null", "NULL")
@@ -316,19 +311,16 @@ def migrate_entry(lines, start, child_indent, end, name, warnings, document, inn
 
     secret = settings.get("clientSecret")
     certificate = settings.get("certificateId")
-    id_token = settings.get("idTokenCredentialsId")
     if secret and not secret.is_empty():
         chosen = secret
     elif certificate and not certificate.is_empty():
         chosen = certificate
-    elif id_token and not id_token.is_empty():
-        chosen = id_token
     else:
         chosen = secret
     if chosen is None:
-        # Only empty certificate or ID token settings: older versions used an empty client secret
-        warnings.append(f"{name}: no client secret, certificate or ID token; it authenticates with an empty "
-                        f"client secret, as before")
+        # Only an empty certificate setting: older versions used an empty client secret
+        warnings.append(f"{name}: no client secret or certificate; it authenticates with an empty client secret, "
+                        f"as before")
     for setting in settings.values():
         if setting is chosen or setting.is_empty():
             continue
