@@ -32,7 +32,7 @@
     <gitHubRepo>jenkinsci/azure-credentials-plugin</gitHubRepo>
     <jenkins.baseline>2.555</jenkins.baseline>
     <jenkins.version>${jenkins.baseline}.3</jenkins.version>
-    <hpi.compatibleSinceVersion>4.0.0</hpi.compatibleSinceVersion>
+    <hpi.compatibleSinceVersion>450</hpi.compatibleSinceVersion>
     <spotless.check.skip>false</spotless.check.skip>
     <ban-junit4-imports.skip>false</ban-junit4-imports.skip>
     <ban-commons-lang-2.skip>false</ban-commons-lang-2.skip>
