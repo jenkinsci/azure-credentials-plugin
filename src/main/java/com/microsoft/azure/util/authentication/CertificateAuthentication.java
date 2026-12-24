@@ -87,6 +87,10 @@ public class CertificateAuthentication extends ServicePrincipalAuthentication {
     @NonNull
     @Override
     public TokenCredential createTokenCredential(String clientId, String tenant, String authorityHost) {
+        if (credentialsId == null) {
+            throw new IllegalStateException(com.microsoft.azure.util.Messages.Azure_Authentication_Missing(
+                    getDescriptor().getDisplayName()));
+        }
         StandardCertificateCredentials certificate = getCertificate();
         if (certificate == null) {
             throw new IllegalStateException(Messages.CertificateAuthentication_NotFound(credentialsId));

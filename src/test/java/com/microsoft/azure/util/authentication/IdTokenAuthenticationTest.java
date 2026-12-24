@@ -17,9 +17,13 @@ import com.azure.core.http.HttpRequest;
 import com.azure.core.http.HttpResponse;
 import com.cloudbees.hudson.plugins.folder.Folder;
 import com.cloudbees.plugins.credentials.Credentials;
+import com.cloudbees.plugins.credentials.CredentialsProvider;
 import com.cloudbees.plugins.credentials.CredentialsScope;
 import com.cloudbees.plugins.credentials.SystemCredentialsProvider;
+import com.cloudbees.plugins.credentials.domains.DomainRequirement;
 import com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl;
+import edu.umd.cs.findbugs.annotations.NonNull;
+import hudson.model.ItemGroup;
 import hudson.util.FormValidation;
 import hudson.util.ListBoxModel;
 import hudson.util.Secret;
@@ -34,12 +38,15 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import net.sf.json.JSONObject;
 import org.jenkinsci.plugins.plaincredentials.impl.StringCredentialsImpl;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.TestExtension;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+import org.springframework.security.core.Authentication;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -141,6 +148,24 @@ class IdTokenAuthenticationTest {
     }
 
     @Test
+    void otherCredentialsProvidersAreNotAsked(JenkinsRule j) throws Exception {
+        addSystemCredentials(new StringCredentialsImpl(CredentialsScope.SYSTEM, "token", "", Secret.fromString("jwt")));
+        OtherProvider other =
+                j.jenkins.getExtensionList(CredentialsProvider.class).get(OtherProvider.class);
+        IdTokenAuthentication.DescriptorImpl descriptor =
+                j.jenkins.getDescriptorByType(IdTokenAuthentication.DescriptorImpl.class);
+
+        assertEquals("jwt", new IdTokenClientAssertion("token").get());
+        IllegalStateException e =
+                assertThrows(IllegalStateException.class, () -> new IdTokenClientAssertion("elsewhere").get());
+        assertThat(e.getMessage(), containsString("'elsewhere' was not found"));
+        List<String> offered = optionValues(descriptor.doFillCredentialsIdItems(null, ""));
+        assertThat(offered, hasItem("token"));
+        assertThat(offered, not(hasItem("elsewhere")));
+        assertEquals(0, other.lookups.get());
+    }
+
+    @Test
     void theFormOnlyOffersAnIdTokenToCredentialsAtTheJenkinsRoot(JenkinsRule j) throws Exception {
         addSystemCredentials(new StringCredentialsImpl(CredentialsScope.SYSTEM, "token", "", Secret.fromString("jwt")));
         Folder folder = j.jenkins.createProject(Folder.class, "folder");
@@ -191,6 +216,27 @@ class IdTokenAuthenticationTest {
                 descriptor.doVerifyConfiguration(null, SUBSCRIPTION, CLIENT_ID, TENANT, "Azure", "", "", "", "", "");
         assertEquals(FormValidation.Kind.ERROR, verify.kind);
         assertThat(verify.getMessage(), containsString("The ID token (federated credential) is missing"));
+    }
+
+    /**
+     * A credentials provider other than the global Jenkins credentials, such as the Azure Key Vault plugin's.
+     */
+    @TestExtension("otherCredentialsProvidersAreNotAsked")
+    public static class OtherProvider extends CredentialsProvider {
+        private final AtomicInteger lookups = new AtomicInteger();
+
+        @NonNull
+        @Override
+        public <C extends Credentials> List<C> getCredentialsInItemGroup(
+                @NonNull Class<C> type,
+                ItemGroup itemGroup,
+                Authentication authentication,
+                @NonNull List<DomainRequirement> domainRequirements) {
+            lookups.incrementAndGet();
+            StringCredentialsImpl elsewhere =
+                    new StringCredentialsImpl(CredentialsScope.GLOBAL, "elsewhere", "", Secret.fromString("jwt"));
+            return type.isInstance(elsewhere) ? List.of(type.cast(elsewhere)) : List.of();
+        }
     }
 
     private static List<String> optionValues(ListBoxModel model) {

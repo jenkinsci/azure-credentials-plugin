@@ -106,6 +106,27 @@ class AzureCredentialsFederatedTest {
     }
 
     @Test
+    void noIdTokenSelectedFailsWithAClearMessage(JenkinsRule j) throws Exception {
+        addSystemCredentials(federated("sp", null));
+
+        IllegalStateException e =
+                assertThrows(IllegalStateException.class, () -> AzureCredentials.getSystemCredentialById("sp"));
+        assertThat(e.getMessage(), containsString("The ID token (federated credential) is missing"));
+    }
+
+    @Test
+    void noCertificateSelectedFailsWithAClearMessage(JenkinsRule j) throws Exception {
+        AzureCredentials credentials = new AzureCredentials(CredentialsScope.GLOBAL, "sp", "", SUBSCRIPTION, CLIENT_ID);
+        credentials.setTenant(TENANT);
+        credentials.setAuthentication(new CertificateAuthentication(null));
+        addSystemCredentials(credentials);
+
+        IllegalStateException e =
+                assertThrows(IllegalStateException.class, () -> AzureCredentials.getSystemCredentialById("sp"));
+        assertThat(e.getMessage(), containsString("The Certificate is missing"));
+    }
+
+    @Test
     void onlyCredentialsAtTheJenkinsRootMayUseAnIdToken(JenkinsRule j) throws Exception {
         addSystemCredentials(new StringCredentialsImpl(CredentialsScope.SYSTEM, "token", "", Secret.fromString("jwt")));
         Folder folder = j.jenkins.createProject(Folder.class, "folder");

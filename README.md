@@ -103,8 +103,9 @@ A new ID token is minted each time Azure needs a new access token, so nothing lo
 Limitations:
 
 * Only an Azure Service Principal in the global credentials of the Jenkins root can use an ID token, and the id token
-  credential is looked up in the global credentials too. This stops someone who can configure credentials in a folder
-  from borrowing the identity of the Jenkins root.
+  credential must be stored in the global credentials too; credentials from other providers, such as the Azure Key
+  Vault plugin, are not used. This stops someone who can configure credentials in a folder from borrowing the identity
+  of the Jenkins root.
 * The `azureServicePrincipal` binding gives builds no client secret for these credentials. To use federation from a
   build, bind an id token credential of the OpenID Connect Provider plugin directly (its subject is then the job URL)
   and run `az login --service-principal -u "$AZURE_CLIENT_ID" -t "$AZURE_TENANT_ID" --federated-token "$ID_TOKEN"`.

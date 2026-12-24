@@ -3,15 +3,16 @@ package com.microsoft.azure.util.authentication;
 import com.azure.core.http.HttpClient;
 import com.azure.identity.ClientAssertionCredential;
 import com.azure.identity.ClientAssertionCredentialBuilder;
+import com.cloudbees.plugins.credentials.Credentials;
 import com.cloudbees.plugins.credentials.CredentialsMatchers;
-import com.cloudbees.plugins.credentials.CredentialsProvider;
+import com.cloudbees.plugins.credentials.SystemCredentialsProvider;
 import com.cloudbees.plugins.credentials.common.StandardCredentials;
+import com.cloudbees.plugins.credentials.domains.DomainCredentials;
 import edu.umd.cs.findbugs.annotations.NonNull;
-import hudson.security.ACL;
 import hudson.util.Secret;
 import java.util.Collections;
+import java.util.List;
 import java.util.function.Supplier;
-import jenkins.model.Jenkins;
 import org.apache.commons.lang3.StringUtils;
 import org.jenkinsci.plugins.plaincredentials.StringCredentials;
 
@@ -62,19 +63,28 @@ final class IdTokenClientAssertion implements Supplier<String> {
     @NonNull
     static StringCredentials lookup(String credentialsId) {
         StringCredentials credentials = CredentialsMatchers.firstOrNull(
-                CredentialsProvider.lookupCredentialsInItemGroup(
-                        StringCredentials.class, Jenkins.get(), ACL.SYSTEM2, Collections.emptyList()),
-                CredentialsMatchers.withId(credentialsId));
+                systemCredentials(StringCredentials.class), CredentialsMatchers.withId(credentialsId));
         if (credentials != null) {
             return credentials;
         }
         StandardCredentials other = CredentialsMatchers.firstOrNull(
-                CredentialsProvider.lookupCredentialsInItemGroup(
-                        StandardCredentials.class, Jenkins.get(), ACL.SYSTEM2, Collections.emptyList()),
-                CredentialsMatchers.withId(credentialsId));
+                systemCredentials(StandardCredentials.class), CredentialsMatchers.withId(credentialsId));
         if (other != null) {
             throw new IllegalStateException(Messages.Azure_IdTokenCredentials_WrongType(credentialsId));
         }
         throw new IllegalStateException(Messages.Azure_IdTokenCredentials_NotFound(credentialsId));
+    }
+
+    /**
+     * The credentials of the given type stored in the global credentials of the Jenkins root, in every domain.
+     * Other credentials providers are not asked.
+     */
+    @NonNull
+    static <C extends Credentials> List<C> systemCredentials(Class<C> type) {
+        return DomainCredentials.getCredentials(
+                SystemCredentialsProvider.getInstance().getDomainCredentialsMap(),
+                type,
+                Collections.emptyList(),
+                CredentialsMatchers.always());
     }
 }

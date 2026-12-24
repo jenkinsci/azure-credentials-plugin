@@ -11,7 +11,6 @@ import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.Util;
 import hudson.model.Item;
-import hudson.security.ACL;
 import hudson.security.AccessControlled;
 import hudson.util.FormValidation;
 import hudson.util.ListBoxModel;
@@ -64,6 +63,10 @@ public class IdTokenAuthentication extends ServicePrincipalAuthentication {
     @NonNull
     @Override
     public TokenCredential createTokenCredential(String clientId, String tenant, String authorityHost) {
+        if (credentialsId == null) {
+            throw new IllegalStateException(com.microsoft.azure.util.Messages.Azure_Authentication_Missing(
+                    getDescriptor().getDisplayName()));
+        }
         // Fail early with a clear message if the credential is missing; it is looked up again for each token
         IdTokenClientAssertion.lookup(credentialsId);
         return IdTokenClientAssertion.buildTokenCredential(
@@ -113,7 +116,7 @@ public class IdTokenAuthentication extends ServicePrincipalAuthentication {
                 // The ID token is only looked up in the global credentials, and only used from there
                 return model.includeCurrentValue(credentialsId);
             }
-            return model.includeAs(ACL.SYSTEM2, jenkins, StringCredentials.class)
+            return model.withAll(IdTokenClientAssertion.systemCredentials(StringCredentials.class))
                     .includeCurrentValue(credentialsId);
         }
 

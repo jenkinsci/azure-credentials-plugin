@@ -103,25 +103,34 @@ Without `authentication`, the credentials authenticate with an empty client secr
 ```bash
 python3 migrate-jcasc.py jenkins.yaml > jenkins.migrated.yaml   # print the result
 python3 migrate-jcasc.py --in-place jenkins.yaml casc.d/*.yaml  # rewrite the files
-python3 migrate-jcasc.py --check jenkins.yaml                   # exit status 1 if anything would change
+python3 migrate-jcasc.py --check jenkins.yaml                   # exit status 1 if anything needs doing
 ```
 
 What it does:
 
-* In every `azure:` entry it replaces `clientSecret`, `certificateId` and `idTokenCredentialsId` with
-  `authentication`, picking the one that older versions used, in the order above. It warns about each value it
-  drops, and if the chosen client secret is a variable (`${...}`) that may have been empty at runtime, in which
-  case older versions used the certificate or the ID token instead.
-* Values are copied as they are, with their quotes, variables and comments; block scalars (`|`, `>`) move along.
+* In every `azure:` entry of a `credentials:` sequence it replaces `clientSecret`, `certificateId` and
+  `idTokenCredentialsId` with `authentication`, picking the one that older versions used, in the order above. A
+  value counts as empty when it is empty, `null` or `~`, or only a comment, and a value on the lines after its key
+  counts too. It warns about each value it drops, and if the chosen client secret is a variable (`${...}`) that may
+  have been empty at runtime, in which case older versions used the certificate or the ID token instead.
+* Values are copied as they are, with their quotes, variables and comments; block scalars (`|`, `>`) and values on
+  the following lines move along.
+* Other `azure:` mappings, such as the Azure AD security realm's, and the contents of block scalars, such as an
+  example in `systemMessage: |`, are left alone.
 * It edits the file line by line, so the rest of it (comments, ordering, anchors) stays the same. Running it again
   changes nothing.
 
-Its limits:
+Its limits, each reported with a warning and left for you to change by hand:
 
-* Only `azure:` entries written as block mappings, one setting per line, are changed. Entries in flow style
-  (`- azure: {id: x, clientSecret: y}`) are reported and left for you to change by hand.
-* It does not follow anchors and aliases (`<<: *azure-defaults`), nor YAML built by templates or scripts.
-* Entries that already have `authentication` are left alone, with a warning if they also have old settings.
+* Entries in flow style (`- azure: {id: x, clientSecret: y}`, also over several lines or inside a flow sequence)
+  that have old settings.
+* Aliases (`- azure: *sp`) and merge keys (`<<: *azure-defaults`) whose anchor sets old settings, unless the anchor
+  is on an `azure:` entry that it migrates. Anchors and tags on an entry itself (`- azure: &sp`) are fine.
+* Entries that already have `authentication` and also have old settings.
+* A flow collection or quoted scalar that does not end, after which nothing is checked.
+
+It does not see YAML built by templates or scripts. `--check` exits with status 1 when a file would change or has
+any of these warnings, so a clean `--check` means there is nothing left to do.
 
 Check the result with `--check`, and by loading it into a test controller before you use it.
 
