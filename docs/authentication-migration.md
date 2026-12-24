@@ -12,6 +12,11 @@ Older versions showed the three side by side, as *Client Secret*, *Or, Certifica
 credential)*, and used the first one that was filled in. Now only one is saved, and the form shows only its
 settings.
 
+The endpoint overrides in the advanced settings (*Override Management Endpoint*, *Override Microsoft Entra ID
+Endpoint*, *Override Resource Manager Endpoint* and *Override Graph Endpoint*) apply to client secrets and
+certificates, not to ID tokens. With an ID token, the endpoints of the selected Azure environment are used, so the
+ID token is only sent to that environment's Microsoft Entra ID endpoint.
+
 ## Saved configuration
 
 Credentials saved by older versions load as they are, with the authentication they used:

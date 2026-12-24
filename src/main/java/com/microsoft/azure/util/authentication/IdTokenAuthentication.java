@@ -38,6 +38,9 @@ import org.kohsuke.stapler.verb.POST;
  * ID token is looked up there: whoever can configure credentials in a folder could otherwise borrow the identity of
  * the Jenkins root. Nor may the Azure credentials have a broader scope than the ID token: Azure credentials with the
  * global scope, which builds can use, need an ID token with the global scope.
+ * <p>
+ * The endpoint overrides of the Azure credentials do not apply: the ID token is only sent to the Microsoft Entra ID
+ * endpoint of the selected Azure environment.
  */
 public class IdTokenAuthentication extends ServicePrincipalAuthentication {
 
@@ -86,6 +89,11 @@ public class IdTokenAuthentication extends ServicePrincipalAuthentication {
         if (credentialsId != null) {
             new IdTokenClientAssertion(credentialsId, credentials).idToken();
         }
+    }
+
+    @Override
+    public boolean usesEndpointOverrides() {
+        return false;
     }
 
     /**

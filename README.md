@@ -116,6 +116,10 @@ Limitations:
   registration needs another federated credential with the issuer of that id token credential (a folder's has the
   folder in its path, such as `https://your-jenkins/oidc/job/my-folder`) and that subject. Bind the id token
   and run `az login --service-principal -u "$AZURE_CLIENT_ID" -t "$AZURE_TENANT_ID" --federated-token "$ID_TOKEN"`.
+* The endpoint overrides in the advanced settings apply to client secrets and certificates, not to ID tokens. With
+  an ID token, the endpoints of the selected Azure environment are used, so the ID token is only ever sent to that
+  environment's Microsoft Entra ID endpoint, whoever can change the Azure Service Principal. Custom endpoints, such as
+  Azure Stack's, cannot be used with an ID token.
 * Plugins that build their own Azure clients from the client secret, instead of calling
   `AzureCredentials.getTokenCredential`, do not support it.
 

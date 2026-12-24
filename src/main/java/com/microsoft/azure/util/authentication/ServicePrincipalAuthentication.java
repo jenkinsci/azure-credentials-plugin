@@ -80,6 +80,16 @@ public abstract class ServicePrincipalAuthentication
     public void checkCanBeUsedBy(@NonNull AzureCredentials credentials) {}
 
     /**
+     * Whether the endpoint overrides in the advanced settings of the Azure credentials apply when authenticating this
+     * way. If not, the endpoints of the selected Azure environment are used as they are.
+     *
+     * @return {@code true} by default
+     */
+    public boolean usesEndpointOverrides() {
+        return true;
+    }
+
+    /**
      * The credentials of the given type stored in the global credentials of the Jenkins root, in every domain.
      * Other credentials providers are not asked.
      */

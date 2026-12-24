@@ -160,6 +160,7 @@ public class AzureCredentials extends AzureBaseCredentials {
          */
         public void setAuthentication(@CheckForNull ServicePrincipalAuthentication authentication) {
             this.authentication = authentication != null ? authentication : new ClientSecretAuthentication(null);
+            this.azureEnvironment = null;
         }
 
         public String getSubscriptionId() {
@@ -210,7 +211,7 @@ public class AzureCredentials extends AzureBaseCredentials {
          */
         @Deprecated
         public void setCertificateId(String certificateId) {
-            this.authentication = fromLegacy(getClientSecretOrNull(), certificateId, getIdTokenCredentialsId());
+            setAuthentication(fromLegacy(getClientSecretOrNull(), certificateId, getIdTokenCredentialsId()));
         }
 
         /**
@@ -232,7 +233,7 @@ public class AzureCredentials extends AzureBaseCredentials {
          */
         @Deprecated
         public void setIdTokenCredentialsId(String idTokenCredentialsId) {
-            this.authentication = fromLegacy(getClientSecretOrNull(), getCertificateId(), idTokenCredentialsId);
+            setAuthentication(fromLegacy(getClientSecretOrNull(), getCertificateId(), idTokenCredentialsId));
         }
 
         public String getTenant() {
@@ -251,6 +252,10 @@ public class AzureCredentials extends AzureBaseCredentials {
             return azureEnvironmentName;
         }
 
+        /**
+         * The endpoints of the selected Azure environment, with the overrides applied if the authentication
+         * {@linkplain ServicePrincipalAuthentication#usesEndpointOverrides() uses them}.
+         */
         public AzureEnvironment getAzureEnvironment() {
             if (azureEnvironment != null) {
                 return azureEnvironment;
@@ -258,6 +263,9 @@ public class AzureCredentials extends AzureBaseCredentials {
 
             String envName = getAzureEnvironmentName();
             azureEnvironment = AzureEnvUtil.resolveAzureEnv(envName);
+            if (!authentication.usesEndpointOverrides()) {
+                return azureEnvironment;
+            }
 
             AzureEnvUtil.resolveOverride(azureEnvironment, AzureEnvironment.Endpoint.MANAGEMENT, serviceManagementURL);
             AzureEnvUtil.resolveOverride(
