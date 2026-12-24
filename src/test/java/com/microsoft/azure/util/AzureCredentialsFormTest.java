@@ -3,6 +3,7 @@ package com.microsoft.azure.util;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.cloudbees.plugins.credentials.CredentialsScope;
 import com.cloudbees.plugins.credentials.SystemCredentialsProvider;
@@ -38,6 +39,24 @@ class AzureCredentialsFormTest {
             wc.setJavaScriptEnabled(false);
             assertSelected(wc, "IdTokenAuthentication", "ID token (federated credential)");
             assertSelected(wc, "CertificateAuthentication", "Certificate");
+        }
+    }
+
+    @Test
+    void theIdTokenIsCheckedAndVerifiedWithTheScope(JenkinsRule j) throws Exception {
+        add(new IdTokenAuthentication("oidc"));
+
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            wc.setJavaScriptEnabled(false);
+            HtmlPage page = wc.goTo(CREDENTIAL_URL + "IdTokenAuthentication/updateDialog");
+            assertEquals(1, page.getElementsByName("_.scope").size());
+            List<DomElement> idToken = page.getElementsByName("_.credentialsId").stream()
+                    .filter(e -> e.getAttribute("checkUrl").contains("IdTokenAuthentication"))
+                    .toList();
+            assertEquals(1, idToken.size());
+            assertTrue(idToken.get(0).getAttribute("checkDependsOn").contains("../scope"));
+            DomElement verify = page.getFirstByXPath("//button[contains(@class,'azure-credentials-verify')]");
+            assertTrue(verify.getAttribute("data-fields").contains("scope"));
         }
     }
 

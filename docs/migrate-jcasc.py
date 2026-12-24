@@ -20,9 +20,10 @@ is not empty, else the certificate, else the ID token. The others are dropped, w
 
 The file is edited line by line, so comments, ordering, quoting and anchors elsewhere stay as they are. Only
 `azure:` entries of a `credentials:` sequence are changed, and only those written as block mappings (one setting
-per line); the contents of block scalars (`|`, `>`) are left alone. Entries that it cannot rewrite, such as those in
-flow style (`azure: {id: ..., clientSecret: ...}`) and aliases or merge keys whose anchors set the old settings,
-are reported and left alone. Running it on migrated YAML changes nothing.
+per line); the contents of block scalars (`|`, `>`) are left alone. Entries that it cannot rewrite safely, such as
+those in flow style (`azure: {id: ..., clientSecret: ...}`), those with merge keys or with anchors, aliases or tags
+on the old settings, and aliases or merge keys whose anchors set the old settings, are reported and left alone.
+Running it on migrated YAML changes nothing.
 
 Usage:
     python3 migrate-jcasc.py jenkins.yaml > jenkins.migrated.yaml
@@ -51,12 +52,25 @@ MERGE_KEY = re.compile(r"^\s*<<\s*:(?:\s+|$)(?P<value>.*)$")
 NODE_KEY = re.compile(r"(?P<key>\"(?:[^\"\\]|\\.)*\"|'(?:[^']|'')*'|(?:[^\s#'\"\[\]{},&!*|>%@`-]|-(?=\S))[^:#]*?)"
                       r"\s*:(?=\s|$)")
 PROPERTY = re.compile(r"(?P<property>&(?P<anchor>[^\s,\[\]{}]+)|![^\s,\[\]{}]*)(?:\s+|$)")
-ALIAS = re.compile(r"\*(?P<name>[^\s,\[\]{}]+)")
+# an alias where a node starts, not a * inside a scalar
+ALIAS = re.compile(r"(?:^|(?<=[\s,\[{]))\*(?P<name>[^\s,\[\]{}]+)", re.M)
+BLOCK_SCALAR_HEADER = re.compile(r"[|>](?:(?P<first>[1-9])[+-]?|[+-]?(?P<last>[1-9])?)(?:\s|$)")
+
+
+def key_anywhere(keys, plain_followed_by):
+    """
+    A key in block or flow style. A quoted key may be followed by its value without a space, as in JSON
+    ({"id":"sp"}); a plain key needs one of the given characters, or the end of the line, after its colon.
+    """
+    names = "|".join(keys)
+    return re.compile(rf"(?:^|[\s{{,\[])(?:\"(?:{names})\"\s*:|'(?:{names})'\s*:"
+                      rf"|(?:{names})\s*:(?={plain_followed_by}|$))", re.M)
+
+
 # an old setting, but not the clientSecret: {secret: ...} of authentication in flow style
-OLD_KEY_ANYWHERE = re.compile(r"(?:^|[\s{,])[\"']?(?:" + "|".join(OLD_KEYS) + r")[\"']?\s*:(?=[\s,}]|$)(?!\s*\{)",
-                              re.M)
-AZURE_KEY_ANYWHERE = re.compile(r"(?:^|[\s{,\[])[\"']?azure[\"']?\s*:(?=[\s,{]|$)", re.M)
-CREDENTIALS_KEY_ANYWHERE = re.compile(r"(?:^|[\s{,\[])[\"']?credentials[\"']?\s*:(?=[\s,\[]|$)", re.M)
+OLD_KEY_ANYWHERE = re.compile(key_anywhere(OLD_KEYS, r"[\s,}]").pattern + r"(?!\s*\{)", re.M)
+AZURE_KEY_ANYWHERE = key_anywhere(["azure"], r"[\s,{]")
+CREDENTIALS_KEY_ANYWHERE = key_anywhere(["credentials"], r"[\s,\[]")
 
 
 def indent_of(line):
@@ -137,6 +151,13 @@ class Setting:
     def text(self):
         return self.value + "".join(self.lines[1:])
 
+    def has_properties(self):
+        """Whether the value is an alias or has an anchor or a tag."""
+        first = strip_comment(self.value)
+        if not first:
+            first = next((line.strip() for line in self.lines[1:] if not is_blank_or_comment(line)), "")
+        return first[:1] in ("&", "!", "*")
+
 
 class Document:
     """What the migration has seen of the current YAML document: its anchors."""
@@ -158,58 +179,134 @@ class Document:
             text.append(line)
         return "".join(text)
 
+    def anchor_problem(self, anchor, seen):
+        """Why the node with the given anchor, or a node it refers to, may still have old settings, or None."""
+        if anchor in self.migrated or anchor in seen:
+            return None
+        seen.add(anchor)
+        text = self.anchored_text(anchor)
+        if text is None:
+            return f"*{anchor}, whose anchor was not found; check it by hand"
+        if has_old_settings(text):
+            return f"*{anchor}, which sets {' or '.join(OLD_KEYS)}; migrate it by hand"
+        for alias in ALIAS.finditer(text):
+            problem = self.anchor_problem(alias.group("name"), seen)
+            if problem:
+                return f"*{anchor}, which refers to {problem}"
+        return None
+
     def check_aliases(self, value, name, what, warnings):
-        """Warns about aliases in the value whose nodes still have the old settings."""
+        """Warns about aliases in the value whose nodes, or the nodes they refer to, still have the old settings."""
         for alias in ALIAS.finditer(value):
-            anchor = alias.group("name")
-            if anchor in self.migrated:
-                continue
-            text = self.anchored_text(anchor)
-            if text is None:
-                warnings.append(f"{name}: {what} *{anchor}, whose anchor was not found; check it by hand")
-            elif has_old_settings(text):
-                warnings.append(f"{name}: {what} *{anchor}, which sets {' or '.join(OLD_KEYS)}; "
-                                f"migrate it by hand")
+            problem = self.anchor_problem(alias.group("name"), set())
+            if problem:
+                warnings.append(f"{name}: {what} {problem}")
 
 
-def migrate_entry(lines, start, child_indent, end, name, warnings, document):
-    """Rewrites the settings of one azure: entry, lines[start:end] being its children. Returns the new lines."""
+def block_scalar_end(lines, index, end, parent_indent, header):
+    """The index after the content of the block scalar whose header is on lines[index]."""
+    match = BLOCK_SCALAR_HEADER.match(header)
+    digit = match and (match.group("first") or match.group("last"))
+    content_indent = parent_indent + int(digit) if digit else None
+    j = index + 1
+    while j < end:
+        if lines[j].strip():
+            if content_indent is None:
+                if indent_of(lines[j]) <= parent_indent:
+                    break
+                content_indent = indent_of(lines[j])
+            elif indent_of(lines[j]) < content_indent:
+                break
+        j += 1
+    return j
+
+
+def scalar_lines(lines, start, end):
+    """
+    The indices of the lines in lines[start:end] that continue a scalar or flow collection of an earlier line: the
+    content of block scalars, where # does not start a comment, and quoted scalars and flow collections over several
+    lines, where nothing is a key.
+    """
+    inner = set()
+    i = start
+    while i < end:
+        if is_blank_or_comment(lines[i]):
+            i += 1
+            continue
+        text = lines[i].rstrip("\n")
+        nodes, _, value_column = parse_line(text)
+        value = strip_comment(text[value_column:])
+        last = i
+        if value[:1] in ("|", ">"):
+            column = nodes[-1][0] if nodes else indent_of(text)
+            last = block_scalar_end(lines, i, end, column, value) - 1
+        elif value[:1] in ("{", "[", "'", '"'):
+            flow_end, _ = end_of_flow(lines, i, value_column)
+            last = end - 1 if flow_end is None else min(flow_end, end - 1)
+        inner.update(range(i + 1, last + 1))
+        i = last + 1
+    return inner
+
+
+def trailing_end(lines, start, end, inner):
+    """The end of lines[start:end] without its trailing blank lines and comments."""
+    while end > start and (not lines[end - 1].strip() or end - 1 not in inner and is_blank_or_comment(lines[end - 1])):
+        end -= 1
+    return end
+
+
+def migrate_entry(lines, start, child_indent, end, name, warnings, document, inner):
+    """
+    Rewrites the settings of one azure: entry, lines[start:end] being its children and inner the lines that continue
+    a scalar. Returns the new lines, and whether the entry has no old settings left.
+    """
     settings = {}
     first = None
     keys_at_child_level = []
+    merges = []
+    unsafe = []
     i = start
     while i < end:
         line = lines[i]
-        if indent_of(line) == child_indent and not is_blank_or_comment(line):
-            merge = MERGE_KEY.match(line)
-            if merge:
-                j = i + 1
-                while j < end and (is_blank_or_comment(lines[j]) or indent_of(lines[j]) > child_indent):
-                    j += 1
-                document.check_aliases(merge.group("value") + "".join(lines[i + 1:j]), name, "merges", warnings)
+        if i in inner or is_blank_or_comment(line) or indent_of(line) != child_indent:
+            i += 1
+            continue
+        j = i + 1
+        while j < end and (j in inner or is_blank_or_comment(lines[j]) or indent_of(lines[j]) > child_indent):
+            j += 1
+        # leave trailing blank lines and comments where they are
+        j = trailing_end(lines, i + 1, j, inner)
+        merge = MERGE_KEY.match(line)
         match = KEY.match(line)
-        if match and indent_of(line) == child_indent and not is_blank_or_comment(line):
+        if merge:
+            merges.append(merge.group("value") + "".join(lines[i + 1:j]))
+        elif match:
             key = match.group("key")
             keys_at_child_level.append(key)
             if key in OLD_KEYS:
-                j = i + 1
-                while j < end and (is_blank_or_comment(lines[j]) or indent_of(lines[j]) > child_indent):
-                    j += 1
-                # leave trailing blank lines and comments where they are
-                while j > i + 1 and is_blank_or_comment(lines[j - 1]):
-                    j -= 1
                 settings[key] = Setting(i, key, match.group("value"), lines[i:j])
+                if settings[key].has_properties():
+                    unsafe.append(f"{name}: {key} is an alias or has an anchor or a tag; migrate it by hand")
                 if first is None:
                     first = i
-                i = j
-                continue
-        i += 1
+        elif line.lstrip()[:1] in ("&", "!") and has_old_settings(line):
+            unsafe.append(f"{name}: an old setting has an anchor or a tag; migrate it by hand")
+        i = j
 
-    if not settings:
-        return lines[start:end]
+    merge_warnings = []
+    for merge in merges:
+        document.check_aliases(merge, name, "merges", merge_warnings)
+    warnings.extend(merge_warnings)
+    if not settings and not unsafe:
+        return lines[start:end], not merge_warnings
     if "authentication" in keys_at_child_level:
         warnings.append(f"{name}: has both 'authentication' and {', '.join(settings)}; left unchanged")
-        return lines[start:end]
+        return lines[start:end], False
+    if merges and settings:
+        unsafe.append(f"{name}: has a merge key (<<) and {', '.join(settings)}; migrate it by hand")
+    if unsafe:
+        warnings.extend(unsafe)
+        return lines[start:end], False
 
     secret = settings.get("clientSecret")
     certificate = settings.get("certificateId")
@@ -256,13 +353,13 @@ def migrate_entry(lines, start, child_indent, end, name, warnings, document):
             result.extend(replacement)
         if i not in removed:
             result.append(lines[i])
-    return result
+    return result, True
 
 
-def entry_name(lines, start, end, child_indent, fallback):
+def entry_name(lines, start, end, child_indent, fallback, inner):
     for i in range(start, end):
         match = KEY.match(lines[i])
-        if match and indent_of(lines[i]) == child_indent and match.group("key") == "id":
+        if match and i not in inner and indent_of(lines[i]) == child_indent and match.group("key") == "id":
             return "credentials " + strip_comment(match.group("value")).strip("\"'")
     return fallback
 
@@ -434,12 +531,14 @@ def migrate(text, filename="<stdin>"):
         end = j
         while end < len(lines) and (is_blank_or_comment(lines[end]) or indent_of(lines[end]) >= child_indent):
             end += 1
-        while end > start and is_blank_or_comment(lines[end - 1]):
-            end -= 1
-        document.migrated.update(anchor for anchor, _ in anchors)
-        name = entry_name(lines, start, end, child_indent, name)
+        inner = scalar_lines(lines, start, end)
+        end = trailing_end(lines, start, end, inner)
+        name = entry_name(lines, start, end, child_indent, name, inner)
         out.append(line)
-        out.extend(migrate_entry(lines, start, child_indent, end, name, warnings, document))
+        entry, migrated = migrate_entry(lines, start, child_indent, end, name, warnings, document, inner)
+        out.extend(entry)
+        if migrated:
+            document.migrated.update(anchor for anchor, _ in anchors)
         i = end
     result = "".join(out)
     if not trailing_newline and result.endswith("\n"):

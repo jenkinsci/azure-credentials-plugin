@@ -37,7 +37,7 @@ class AzureCredentialsFederatedTest {
 
     @Test
     void consumersGetAClientAssertionCredential(JenkinsRule j) throws Exception {
-        addSystemCredentials(new StringCredentialsImpl(CredentialsScope.SYSTEM, "token", "", Secret.fromString("jwt")));
+        addSystemCredentials(new StringCredentialsImpl(CredentialsScope.GLOBAL, "token", "", Secret.fromString("jwt")));
         addSystemCredentials(federated("sp", "token"));
 
         assertInstanceOf(ClientAssertionCredential.class, AzureCredentials.getSystemCredentialById("sp"));
@@ -150,8 +150,34 @@ class AzureCredentialsFederatedTest {
         assertThrows(IllegalStateException.class, () -> AzureCredentials.getTokenCredential(federated("x", "token")));
     }
 
+    @Test
+    void globalCredentialsCannotUseASystemIdToken(JenkinsRule j) throws Exception {
+        addSystemCredentials(new StringCredentialsImpl(CredentialsScope.SYSTEM, "token", "", Secret.fromString("jwt")));
+        addSystemCredentials(federated("sp", "token"));
+
+        IllegalStateException e =
+                assertThrows(IllegalStateException.class, () -> AzureCredentials.getSystemCredentialById("sp"));
+        assertThat(e.getMessage(), containsString("'token' has the System scope"));
+        AzureBaseCredentials credential = AzureCredentialUtil.getCredential(null, "sp");
+        assertThrows(IllegalStateException.class, () -> AzureCredentials.getTokenCredential(credential));
+    }
+
+    @Test
+    void systemCredentialsCanUseASystemIdToken(JenkinsRule j) throws Exception {
+        addSystemCredentials(new StringCredentialsImpl(CredentialsScope.SYSTEM, "token", "", Secret.fromString("jwt")));
+        addSystemCredentials(federated(CredentialsScope.SYSTEM, "sp", "token"));
+
+        assertInstanceOf(ClientAssertionCredential.class, AzureCredentials.getSystemCredentialById("sp"));
+        AzureBaseCredentials credential = AzureCredentialUtil.getCredential(null, "sp");
+        assertInstanceOf(ClientAssertionCredential.class, AzureCredentials.getTokenCredential(credential));
+    }
+
     private static AzureCredentials federated(String id, String idTokenCredentialsId) {
-        AzureCredentials credentials = new AzureCredentials(CredentialsScope.GLOBAL, id, "", SUBSCRIPTION, CLIENT_ID);
+        return federated(CredentialsScope.GLOBAL, id, idTokenCredentialsId);
+    }
+
+    private static AzureCredentials federated(CredentialsScope scope, String id, String idTokenCredentialsId) {
+        AzureCredentials credentials = new AzureCredentials(scope, id, "", SUBSCRIPTION, CLIENT_ID);
         credentials.setTenant(TENANT);
         credentials.setAuthentication(new IdTokenAuthentication(idTokenCredentialsId));
         return credentials;

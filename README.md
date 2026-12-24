@@ -106,6 +106,9 @@ Limitations:
   credential must be stored in the global credentials too; credentials from other providers, such as the Azure Key
   Vault plugin, are not used. This stops someone who can configure credentials in a folder from borrowing the identity
   of the Jenkins root.
+* An Azure Service Principal can only use an ID token whose scope is at least as broad as its own: one with the
+  global scope, which builds can use, needs an ID token with the global scope. Give both the system scope unless
+  builds need the Azure Service Principal.
 * The `azureServicePrincipal` binding gives builds no client secret for these credentials. To use federation from a
   build, bind an id token credential of the OpenID Connect Provider plugin directly (its subject is then the job URL)
   and run `az login --service-principal -u "$AZURE_CLIENT_ID" -t "$AZURE_TENANT_ID" --federated-token "$ID_TOKEN"`.
@@ -125,7 +128,7 @@ credentials:
               audience: "api://AzureADTokenExchange"
           - azure:
               id: "azure-federated"
-              scope: GLOBAL
+              scope: SYSTEM
               subscriptionId: "00000000-0000-0000-0000-000000000000"
               clientId: "00000000-0000-0000-0000-000000000000"
               tenant: "00000000-0000-0000-0000-000000000000"

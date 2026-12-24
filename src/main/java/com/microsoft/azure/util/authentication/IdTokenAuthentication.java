@@ -2,13 +2,16 @@ package com.microsoft.azure.util.authentication;
 
 import com.azure.core.credential.TokenCredential;
 import com.cloudbees.plugins.credentials.Credentials;
+import com.cloudbees.plugins.credentials.CredentialsMatchers;
 import com.cloudbees.plugins.credentials.CredentialsProvider;
+import com.cloudbees.plugins.credentials.CredentialsScope;
 import com.cloudbees.plugins.credentials.SystemCredentialsProvider;
 import com.cloudbees.plugins.credentials.common.StandardListBoxModel;
 import com.microsoft.azure.util.AzureCredentials;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
+import hudson.RelativePath;
 import hudson.Util;
 import hudson.model.Item;
 import hudson.security.AccessControlled;
@@ -33,7 +36,8 @@ import org.kohsuke.stapler.verb.POST;
  * <p>
  * Only Azure credentials stored in the global credentials of the Jenkins root may authenticate this way, because the
  * ID token is looked up there: whoever can configure credentials in a folder could otherwise borrow the identity of
- * the Jenkins root.
+ * the Jenkins root. Nor may the Azure credentials have a broader scope than the ID token: Azure credentials with the
+ * global scope, which builds can use, need an ID token with the global scope.
  */
 public class IdTokenAuthentication extends ServicePrincipalAuthentication {
 
@@ -78,6 +82,45 @@ public class IdTokenAuthentication extends ServicePrincipalAuthentication {
         if (!isStoredAtJenkinsRoot(credentials)) {
             throw new IllegalStateException(Messages.IdTokenAuthentication_GlobalOnly());
         }
+        if (credentialsId != null) {
+            String problem = scopeProblem(credentials.getScope(), IdTokenClientAssertion.lookup(credentialsId));
+            if (problem != null) {
+                throw new IllegalStateException(problem);
+            }
+        }
+    }
+
+    /**
+     * Why Azure credentials with the given scope may not use the ID token, or {@code null} if they may: their scope
+     * may not be broader than the ID token's.
+     */
+    @CheckForNull
+    private static String scopeProblem(@CheckForNull CredentialsScope scope, @NonNull StringCredentials idToken) {
+        if (scope != CredentialsScope.SYSTEM && idToken.getScope() == CredentialsScope.SYSTEM) {
+            return Messages.IdTokenAuthentication_BroaderScope(idToken.getId());
+        }
+        return null;
+    }
+
+    /**
+     * Why Azure credentials with the scope chosen in the form may not use the ID token, or {@code null} if they may or
+     * the form has no scope or no such ID token.
+     */
+    @CheckForNull
+    private static String scopeProblem(@CheckForNull String scope, @CheckForNull String credentialsId) {
+        if (StringUtils.isBlank(scope) || StringUtils.isBlank(credentialsId)) {
+            return null;
+        }
+        CredentialsScope azureScope;
+        try {
+            azureScope = CredentialsScope.valueOf(scope);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        StringCredentials idToken = CredentialsMatchers.firstOrNull(
+                ServicePrincipalAuthentication.systemCredentials(StringCredentials.class),
+                CredentialsMatchers.withId(credentialsId));
+        return idToken == null ? null : scopeProblem(azureScope, idToken);
     }
 
     /**
@@ -121,7 +164,10 @@ public class IdTokenAuthentication extends ServicePrincipalAuthentication {
         }
 
         @POST
-        public FormValidation doCheckCredentialsId(@AncestorInPath Item owner, @QueryParameter String credentialsId) {
+        public FormValidation doCheckCredentialsId(
+                @AncestorInPath Item owner,
+                @QueryParameter String credentialsId,
+                @RelativePath("..") @QueryParameter String scope) {
             AccessControlled context = owner == null ? Jenkins.get() : owner;
             if (StringUtils.isBlank(credentialsId)
                     || !context.hasPermission(CredentialsProvider.CREATE)
@@ -131,7 +177,8 @@ public class IdTokenAuthentication extends ServicePrincipalAuthentication {
             if (owner != null) {
                 return FormValidation.error(Messages.IdTokenAuthentication_GlobalOnly());
             }
-            return FormValidation.ok();
+            String problem = scopeProblem(scope, credentialsId);
+            return problem == null ? FormValidation.ok() : FormValidation.error(problem);
         }
 
         @POST
@@ -145,10 +192,16 @@ public class IdTokenAuthentication extends ServicePrincipalAuthentication {
                 @QueryParameter String authenticationEndpoint,
                 @QueryParameter String resourceManagerEndpoint,
                 @QueryParameter String graphEndpoint,
-                @QueryParameter String credentialsId) {
+                @QueryParameter String credentialsId,
+                @QueryParameter String scope) {
             if (owner != null) {
                 owner.checkPermission(Item.CONFIGURE);
                 return FormValidation.error(Messages.IdTokenAuthentication_GlobalOnly());
+            }
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+            String problem = scopeProblem(scope, credentialsId);
+            if (problem != null) {
+                return FormValidation.error(problem);
             }
             return verify(
                     null,

@@ -28,7 +28,7 @@ credentials:
               azureEnvironmentName: "Azure"
           - azure:
               id: "federated"
-              scope: GLOBAL
+              scope: SYSTEM
               description: "Workload identity federation"
               subscriptionId: "33333333-3333-3333-3333-333333333333"
               clientId: "22222222-2222-2222-2222-222222222222"

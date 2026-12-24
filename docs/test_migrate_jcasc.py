@@ -364,6 +364,211 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual(["jenkins.yaml:5: the flow collection that starts here does not end; the rest of the file "
                           "was not checked"], warnings)
 
+    def test_compact_flow_mappings_are_reported(self):
+        warnings = self.assertUnchanged(credentials("""
+            - azure: {"id":"sp","clientSecret":"the-secret"}
+            - {"azure":{"id":"other",'certificateId':"cert"}}
+            """))
+        self.assertEqual(["jenkins.yaml:5: azure: entry in flow style; migrate it by hand",
+                          "jenkins.yaml:6: azure: entry in flow style; migrate it by hand"], warnings)
+        warnings = self.assertUnchanged(yaml("""
+            credentials:
+              system:
+                domainCredentials: [{"credentials":[{"azure":{"id":"sp","idTokenCredentialsId":"oidc"}}]}]
+            """))
+        self.assertEqual(["jenkins.yaml:3: azure: entry in flow style; migrate it by hand"], warnings)
+
+    def test_a_migrated_compact_flow_mapping_is_not_reported(self):
+        self.assertEqual([], self.assertUnchanged(credentials("""
+            - azure: {"id":"sp","authentication":{"clientSecret":{"secret":"the-secret"}}}
+            """)))
+
+    def test_anchors_aliases_and_tags_on_old_settings_are_left_alone(self):
+        for value in ('&empty ""', '!!str ""', "*empty"):
+            with self.subTest(value=value):
+                warnings = self.assertUnchanged(yaml("""
+                    x-empty: &empty ""
+                    """) + credentials(f"""
+                    - azure:
+                        id: "sp"
+                        clientSecret: {value}
+                        certificateId: "cert"
+                    """))
+                self.assertEqual(["credentials sp: clientSecret is an alias or has an anchor or a tag; migrate it "
+                                  "by hand"], warnings)
+
+    def test_an_anchor_on_an_old_setting_on_the_next_line_is_left_alone(self):
+        warnings = self.assertUnchanged(credentials("""
+            - azure:
+                id: "sp"
+                clientSecret:
+                  &empty ""
+                certificateId: "cert"
+            """))
+        self.assertEqual(["credentials sp: clientSecret is an alias or has an anchor or a tag; migrate it by hand"],
+                         warnings)
+
+    def test_an_anchor_on_an_old_key_is_left_alone(self):
+        warnings = self.assertUnchanged(credentials("""
+            - azure:
+                id: "sp"
+                &key clientSecret: "the-secret"
+            """))
+        self.assertEqual(["credentials sp: an old setting has an anchor or a tag; migrate it by hand"], warnings)
+
+    def test_a_dropped_setting_that_defines_an_anchor_is_left_alone(self):
+        text = credentials("""
+            - azure:
+                id: "sp"
+                clientSecret: "the-secret"
+                certificateId: &shared_cert "cert"
+            - certificate:
+                id: *shared_cert
+            """)
+        self.assertEqual(["credentials sp: certificateId is an alias or has an anchor or a tag; migrate it by hand"],
+                         self.assertUnchanged(text))
+
+    def test_an_indirect_merge_with_old_settings_is_reported(self):
+        text = yaml("""
+            x-base: &base
+              clientSecret: "the-secret"
+            x-azure: &defaults
+              <<: *base
+              subscriptionId: "sub"
+            credentials:
+              system:
+                domainCredentials:
+                  - credentials:
+                      - azure:
+                          <<: *defaults
+                          id: "sp"
+            """)
+        self.assertEqual(["credentials sp: merges *defaults, which refers to *base, which sets clientSecret or "
+                          "certificateId or idTokenCredentialsId; migrate it by hand"], self.assertUnchanged(text))
+
+    def test_merges_that_refer_to_each_other_end(self):
+        text = yaml("""
+            x-a: &a
+              subscriptionId: "sub"
+            x-b: &b
+              <<: [*a, *b]
+            credentials:
+              system:
+                domainCredentials:
+                  - credentials:
+                      - azure:
+                          <<: *b
+                          id: "sp"
+            """)
+        self.assertEqual([], self.assertUnchanged(text))
+
+    def test_an_entry_with_a_merge_and_old_settings_is_left_alone(self):
+        text = yaml("""
+            x-azure: &defaults
+              clientSecret: "the-secret"
+            credentials:
+              system:
+                domainCredentials:
+                  - credentials:
+                      - azure: &sp
+                          <<: *defaults
+                          id: "sp"
+                          certificateId: "cert"
+                      - azure: *sp
+            """)
+        self.assertEqual(["credentials sp: merges *defaults, which sets clientSecret or certificateId or "
+                          "idTokenCredentialsId; migrate it by hand",
+                          "credentials sp: has a merge key (<<) and certificateId; migrate it by hand",
+                          "jenkins.yaml:11: is an alias of *sp, which sets clientSecret or certificateId or "
+                          "idTokenCredentialsId; migrate it by hand"], self.assertUnchanged(text))
+
+    def test_an_entry_with_a_merge_without_old_settings_and_old_settings_is_left_alone(self):
+        text = yaml("""
+            x-azure: &defaults
+              subscriptionId: "sub"
+            credentials:
+              system:
+                domainCredentials:
+                  - credentials:
+                      - azure:
+                          <<: *defaults
+                          id: "sp"
+                          clientSecret: "the-secret"
+            """)
+        self.assertEqual(["credentials sp: has a merge key (<<) and clientSecret; migrate it by hand"],
+                         self.assertUnchanged(text))
+
+    def test_a_quoted_scalar_over_several_lines_is_not_read_as_settings(self):
+        warnings = self.assertMigrates("""
+            - azure:
+                id: "sp"
+                description: "Use it like this:
+                clientSecret: example-only"
+                certificateId: "cert"
+            """, """
+            - azure:
+                id: "sp"
+                description: "Use it like this:
+                clientSecret: example-only"
+                authentication:
+                  certificate:
+                    credentialsId: "cert"
+            """)
+        self.assertEqual([], warnings)
+
+    def test_comment_like_lines_in_a_block_scalar_are_content(self):
+        warnings = self.assertMigrates("""
+            - azure:
+                id: "sp"
+                clientSecret: |
+                  prefix
+                  #suffix
+                certificateId: "cert"
+            - azure:
+                id: "last"
+                clientSecret: |
+                  prefix
+
+                  #suffix
+                # a comment after the entry
+            """, """
+            - azure:
+                id: "sp"
+                authentication:
+                  clientSecret:
+                    secret: |
+                      prefix
+                      #suffix
+            - azure:
+                id: "last"
+                authentication:
+                  clientSecret:
+                    secret: |
+                      prefix
+
+                      #suffix
+                # a comment after the entry
+            """)
+        self.assertEqual(["credentials sp: dropped certificateId, which was not used because clientSecret takes "
+                          "precedence"], warnings)
+
+    def test_comments_after_a_block_scalar_are_not_content(self):
+        self.assertMigrates("""
+            - azure:
+                id: "sp"
+                clientSecret: |
+                    the-secret
+                  # a comment
+            """, """
+            - azure:
+                id: "sp"
+                authentication:
+                  clientSecret:
+                    secret: |
+                        the-secret
+                  # a comment
+            """)
+
 
 class CommandLineTest(unittest.TestCase):
 

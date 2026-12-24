@@ -173,11 +173,11 @@ class IdTokenAuthenticationTest {
                 j.jenkins.getDescriptorByType(IdTokenAuthentication.DescriptorImpl.class);
 
         FormValidation verify = descriptor.doVerifyConfiguration(
-                folder, SUBSCRIPTION, CLIENT_ID, TENANT, "Azure", "", "", "", "", "token");
+                folder, SUBSCRIPTION, CLIENT_ID, TENANT, "Azure", "", "", "", "", "token", "");
         assertEquals(FormValidation.Kind.ERROR, verify.kind);
         assertThat(verify.getMessage(), containsString("only be used by an Azure Service Principal"));
-        assertEquals(FormValidation.Kind.ERROR, descriptor.doCheckCredentialsId(folder, "token").kind);
-        assertEquals(FormValidation.Kind.OK, descriptor.doCheckCredentialsId(null, "token").kind);
+        assertEquals(FormValidation.Kind.ERROR, descriptor.doCheckCredentialsId(folder, "token", "").kind);
+        assertEquals(FormValidation.Kind.OK, descriptor.doCheckCredentialsId(null, "token", "SYSTEM").kind);
         assertThat(optionValues(descriptor.doFillCredentialsIdItems(folder, "")), not(hasItem("token")));
         assertThat(optionValues(descriptor.doFillCredentialsIdItems(null, "")), hasItem("token"));
     }
@@ -203,7 +203,7 @@ class IdTokenAuthenticationTest {
         IdTokenAuthentication.DescriptorImpl descriptor =
                 j.jenkins.getDescriptorByType(IdTokenAuthentication.DescriptorImpl.class);
         FormValidation verify = descriptor.doVerifyConfiguration(
-                null, SUBSCRIPTION, CLIENT_ID, TENANT, "Azure", "", "", "", "", "missing");
+                null, SUBSCRIPTION, CLIENT_ID, TENANT, "Azure", "", "", "", "", "missing", "GLOBAL");
         assertEquals(FormValidation.Kind.ERROR, verify.kind);
         assertThat(verify.getMessage(), containsString("was not found"));
     }
@@ -212,10 +212,32 @@ class IdTokenAuthenticationTest {
     void verifyReportsThatNoIdTokenIsSelected(JenkinsRule j) {
         IdTokenAuthentication.DescriptorImpl descriptor =
                 j.jenkins.getDescriptorByType(IdTokenAuthentication.DescriptorImpl.class);
-        FormValidation verify =
-                descriptor.doVerifyConfiguration(null, SUBSCRIPTION, CLIENT_ID, TENANT, "Azure", "", "", "", "", "");
+        FormValidation verify = descriptor.doVerifyConfiguration(
+                null, SUBSCRIPTION, CLIENT_ID, TENANT, "Azure", "", "", "", "", "", "");
         assertEquals(FormValidation.Kind.ERROR, verify.kind);
         assertThat(verify.getMessage(), containsString("The ID token (federated credential) is missing"));
+    }
+
+    @Test
+    void theFormRefusesASystemIdTokenForGlobalCredentials(JenkinsRule j) throws Exception {
+        addSystemCredentials(
+                new StringCredentialsImpl(CredentialsScope.SYSTEM, "system", "", Secret.fromString("jwt")));
+        addSystemCredentials(
+                new StringCredentialsImpl(CredentialsScope.GLOBAL, "global", "", Secret.fromString("jwt")));
+        IdTokenAuthentication.DescriptorImpl descriptor =
+                j.jenkins.getDescriptorByType(IdTokenAuthentication.DescriptorImpl.class);
+
+        FormValidation check = descriptor.doCheckCredentialsId(null, "system", "GLOBAL");
+        assertEquals(FormValidation.Kind.ERROR, check.kind);
+        assertThat(check.getMessage(), containsString("has the System scope"));
+        FormValidation verify = descriptor.doVerifyConfiguration(
+                null, SUBSCRIPTION, CLIENT_ID, TENANT, "Azure", "", "", "", "", "system", "GLOBAL");
+        assertEquals(FormValidation.Kind.ERROR, verify.kind);
+        assertThat(verify.getMessage(), containsString("has the System scope"));
+
+        assertEquals(FormValidation.Kind.OK, descriptor.doCheckCredentialsId(null, "global", "GLOBAL").kind);
+        assertEquals(FormValidation.Kind.OK, descriptor.doCheckCredentialsId(null, "system", "SYSTEM").kind);
+        assertEquals(FormValidation.Kind.OK, descriptor.doCheckCredentialsId(null, "global", "SYSTEM").kind);
     }
 
     /**

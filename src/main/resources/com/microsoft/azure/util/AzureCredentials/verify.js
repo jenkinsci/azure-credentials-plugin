@@ -27,17 +27,29 @@ Behaviour.specify("button.azure-credentials-verify", "azure-credentials-verify",
     const spinner = button.previousElementSibling;
     const status = button.nextElementSibling;
     spinner.style.display = "block";
+    const showResult = function (html) {
+      spinner.style.display = "none";
+      status.innerHTML = `<div class="validation-error-area" />`;
+      updateValidationArea(status.children[0], html);
+      layoutUpdateCallback.call();
+    };
     fetch(url, {
       method: "post",
       body: objectToUrlFormEncoded(parameters),
       headers: crumb.wrap({ "Content-Type": "application/x-www-form-urlencoded" }),
-    }).then(function (rsp) {
-      rsp.text().then(function (responseText) {
-        spinner.style.display = "none";
-        status.innerHTML = `<div class="validation-error-area" />`;
-        updateValidationArea(status.children[0], responseText);
-        layoutUpdateCallback.call();
+    })
+      .then(function (rsp) {
+        if (!rsp.ok) {
+          throw new Error(rsp.statusText);
+        }
+        return rsp.text();
+      })
+      .then(showResult)
+      .catch(function () {
+        const error = document.createElement("div");
+        error.className = "error";
+        error.textContent = button.dataset.failedMessage;
+        showResult(error.outerHTML);
       });
-    });
   });
 });

@@ -114,18 +114,25 @@ What it does:
   counts too. It warns about each value it drops, and if the chosen client secret is a variable (`${...}`) that may
   have been empty at runtime, in which case older versions used the certificate or the ID token instead.
 * Values are copied as they are, with their quotes, variables and comments; block scalars (`|`, `>`) and values on
-  the following lines move along.
+  the following lines move along. Lines of a block scalar that start with `#` are part of it, and the lines of a
+  quoted scalar, such as a `description` over several lines, are not read as settings.
 * Other `azure:` mappings, such as the Azure AD security realm's, and the contents of block scalars, such as an
   example in `systemMessage: |`, are left alone.
 * It edits the file line by line, so the rest of it (comments, ordering, anchors) stays the same. Running it again
   changes nothing.
 
-Its limits, each reported with a warning and left for you to change by hand:
+Its limits, each reported with a warning and left for you to change by hand. Such an entry is left unchanged as a
+whole, and aliases of it are reported too:
 
-* Entries in flow style (`- azure: {id: x, clientSecret: y}`, also over several lines or inside a flow sequence)
-  that have old settings.
-* Aliases (`- azure: *sp`) and merge keys (`<<: *azure-defaults`) whose anchor sets old settings, unless the anchor
-  is on an `azure:` entry that it migrates. Anchors and tags on an entry itself (`- azure: &sp`) are fine.
+* Entries in flow style (`- azure: {id: x, clientSecret: y}` or `{"id":"x","clientSecret":"y"}`, also over several
+  lines or inside a flow sequence) that have old settings.
+* Old settings that are aliases or have an anchor or a tag (`clientSecret: *secret`,
+  `certificateId: &cert "my-certificate"`, `clientSecret: !!str ""`), because it cannot tell what they resolve to or
+  where else they are used.
+* Entries that have a merge key (`<<: *azure-defaults`) and old settings of their own.
+* Aliases (`- azure: *sp`) and merge keys whose anchor sets old settings, directly or through other aliases and
+  merge keys in it, unless the anchor is on an `azure:` entry that it migrates. Anchors and tags on an entry itself
+  (`- azure: &sp`) are fine.
 * Entries that already have `authentication` and also have old settings.
 * A flow collection or quoted scalar that does not end, after which nothing is checked.
 
