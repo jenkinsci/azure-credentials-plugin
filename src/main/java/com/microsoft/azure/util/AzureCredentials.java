@@ -416,6 +416,18 @@ public class AzureCredentials extends AzureBaseCredentials {
                     getClientId(), getTenant(), getAzureEnvironment().getActiveDirectoryEndpoint());
         }
 
+        /**
+         * Like {@link #createTokenCredential()}, but looks up the credentials that the authentication refers to only in
+         * the credentials stored in Jenkins.
+         *
+         * @throws IllegalStateException if a credential that the authentication refers to is missing or unusable
+         */
+        @NonNull
+        public TokenCredential createSystemTokenCredential() {
+            return authentication.createSystemTokenCredential(
+                    getClientId(), getTenant(), getAzureEnvironment().getActiveDirectoryEndpoint());
+        }
+
         public boolean validate() throws ValidationException {
             if (StringUtils.isBlank(subscriptionId.getPlainText())) {
                 throw new ValidationException(Messages.Azure_SubscriptionID_Missing());
@@ -588,8 +600,9 @@ public class AzureCredentials extends AzureBaseCredentials {
 
         TokenCredential credential = null;
         if (!azureCredentials.isEmpty()) {
-            // Whichever way the service principal authenticates: client secret, certificate or ID token
-            credential = getTokenCredential(azureCredentials.get(0));
+            AzureCredentials azureCredential = azureCredentials.get(0);
+            azureCredential.getAuthentication().checkCanBeUsedBy(azureCredential);
+            credential = azureCredential.data.createSystemTokenCredential();
         }
 
         if (credential == null) {

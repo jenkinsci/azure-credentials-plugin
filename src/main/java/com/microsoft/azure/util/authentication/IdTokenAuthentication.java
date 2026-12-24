@@ -116,7 +116,7 @@ public class IdTokenAuthentication extends ServicePrincipalAuthentication {
                 // The ID token is only looked up in the global credentials, and only used from there
                 return model.includeCurrentValue(credentialsId);
             }
-            return model.withAll(IdTokenClientAssertion.systemCredentials(StringCredentials.class))
+            return model.withAll(ServicePrincipalAuthentication.systemCredentials(StringCredentials.class))
                     .includeCurrentValue(credentialsId);
         }
 

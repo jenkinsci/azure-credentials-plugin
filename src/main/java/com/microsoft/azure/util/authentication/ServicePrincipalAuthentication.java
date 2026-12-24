@@ -1,12 +1,18 @@
 package com.microsoft.azure.util.authentication;
 
 import com.azure.core.credential.TokenCredential;
+import com.cloudbees.plugins.credentials.Credentials;
+import com.cloudbees.plugins.credentials.CredentialsMatchers;
+import com.cloudbees.plugins.credentials.SystemCredentialsProvider;
+import com.cloudbees.plugins.credentials.domains.DomainCredentials;
 import com.microsoft.azure.util.AzureCredentials;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.ExtensionPoint;
 import hudson.model.Describable;
 import java.io.Serial;
 import java.io.Serializable;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * How an Azure Service Principal ({@link AzureCredentials}) proves its identity to Microsoft Entra ID: with a client
@@ -41,6 +47,23 @@ public abstract class ServicePrincipalAuthentication
     public abstract TokenCredential createTokenCredential(String clientId, String tenant, String authorityHost);
 
     /**
+     * Like {@link #createTokenCredential}, but looks up any credential that the settings refer to only in the
+     * credentials stored in Jenkins, without asking other credentials providers. Used by
+     * {@link AzureCredentials#getSystemCredentialById}, which credentials providers such as Azure Key Vault call.
+     * The same as {@link #createTokenCredential} by default.
+     *
+     * @param clientId      the application (client) ID
+     * @param tenant        the directory (tenant) ID
+     * @param authorityHost the Microsoft Entra ID endpoint, such as {@code https://login.microsoftonline.com/}
+     * @return the credential to authenticate Azure clients with
+     * @throws IllegalStateException if a credential that the settings refer to is missing or cannot be used
+     */
+    @NonNull
+    public TokenCredential createSystemTokenCredential(String clientId, String tenant, String authorityHost) {
+        return createTokenCredential(clientId, tenant, authorityHost);
+    }
+
+    /**
      * Checks that the given Azure credentials may authenticate this way where they are stored.
      * <p>
      * Called before {@link #createTokenCredential} for credentials that are in use. Allows everything by default.
@@ -49,6 +72,18 @@ public abstract class ServicePrincipalAuthentication
      * @throws IllegalStateException if they may not
      */
     public void checkCanBeUsedBy(@NonNull AzureCredentials credentials) {}
+
+    /**
+     * The credentials of the given type stored in the global credentials of the Jenkins root, in every domain.
+     * Other credentials providers are not asked.
+     */
+    static <C extends Credentials> List<C> systemCredentials(Class<C> type) {
+        return DomainCredentials.getCredentials(
+                SystemCredentialsProvider.getInstance().getDomainCredentialsMap(),
+                type,
+                Collections.emptyList(),
+                CredentialsMatchers.always());
+    }
 
     @Override
     public ServicePrincipalAuthenticationDescriptor getDescriptor() {

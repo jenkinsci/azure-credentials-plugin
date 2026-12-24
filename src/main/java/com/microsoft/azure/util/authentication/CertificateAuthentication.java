@@ -87,11 +87,28 @@ public class CertificateAuthentication extends ServicePrincipalAuthentication {
     @NonNull
     @Override
     public TokenCredential createTokenCredential(String clientId, String tenant, String authorityHost) {
+        checkConfigured();
+        return createTokenCredential(getCertificate(), clientId, tenant, authorityHost);
+    }
+
+    @NonNull
+    @Override
+    public TokenCredential createSystemTokenCredential(String clientId, String tenant, String authorityHost) {
+        checkConfigured();
+        StandardCertificateCredentials certificate = CredentialsMatchers.firstOrNull(
+                systemCredentials(StandardCertificateCredentials.class), CredentialsMatchers.withId(credentialsId));
+        return createTokenCredential(certificate, clientId, tenant, authorityHost);
+    }
+
+    private void checkConfigured() {
         if (credentialsId == null) {
             throw new IllegalStateException(com.microsoft.azure.util.Messages.Azure_Authentication_Missing(
                     getDescriptor().getDisplayName()));
         }
-        StandardCertificateCredentials certificate = getCertificate();
+    }
+
+    private TokenCredential createTokenCredential(
+            StandardCertificateCredentials certificate, String clientId, String tenant, String authorityHost) {
         if (certificate == null) {
             throw new IllegalStateException(Messages.CertificateAuthentication_NotFound(credentialsId));
         }
