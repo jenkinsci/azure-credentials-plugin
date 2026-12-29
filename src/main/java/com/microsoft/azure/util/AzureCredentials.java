@@ -827,7 +827,7 @@ public class AzureCredentials extends AzureBaseCredentials {
 
         @Override
         public String getIconClassName() {
-            return "symbol-logo-microsoft plugin-ionicons-api";
+            return "symbol-azure-service-principal plugin-azure-credentials";
         }
 
         /**

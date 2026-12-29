@@ -52,7 +52,7 @@ public class SecretStringCredentials extends BaseSecretCredentials implements St
 
         @Override
         public String getIconClassName() {
-            return "symbol-key-outline plugin-ionicons-api";
+            return "symbol-azure-secret plugin-azure-credentials";
         }
 
         @POST

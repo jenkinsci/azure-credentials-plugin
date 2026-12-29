@@ -113,7 +113,7 @@ public class AzureImdsCredentials extends AbstractManagedIdentitiesCredentials {
 
         @Override
         public String getIconClassName() {
-            return "symbol-person-circle-outline plugin-ionicons-api";
+            return "symbol-azure-managed-identity plugin-azure-credentials";
         }
 
         public ListBoxModel doFillAzureEnvNameItems() {

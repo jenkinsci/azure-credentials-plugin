@@ -115,7 +115,7 @@ public class SecretCertificateCredentials extends BaseSecretCredentials implemen
 
         @Override
         public String getIconClassName() {
-            return "symbol-ribbon-outline plugin-ionicons-api";
+            return "symbol-azure-certificate plugin-azure-credentials";
         }
 
         @POST
