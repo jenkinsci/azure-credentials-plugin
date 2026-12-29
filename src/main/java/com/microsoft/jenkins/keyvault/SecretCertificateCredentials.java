@@ -108,6 +108,16 @@ public class SecretCertificateCredentials extends BaseSecretCredentials implemen
             return Messages.Certificate_Credentials_Display_Name();
         }
 
+        @Override
+        public String getDescription() {
+            return Messages.Certificate_Credentials_Description();
+        }
+
+        @Override
+        public String getIconClassName() {
+            return "symbol-azure-certificate plugin-azure-credentials";
+        }
+
         @POST
         public FormValidation doVerifyConfiguration(
                 @AncestorInPath Item owner,

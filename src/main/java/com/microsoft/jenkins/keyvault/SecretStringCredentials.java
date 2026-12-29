@@ -45,6 +45,16 @@ public class SecretStringCredentials extends BaseSecretCredentials implements St
             return Messages.String_Credentials_Diaplay_Name();
         }
 
+        @Override
+        public String getDescription() {
+            return Messages.String_Credentials_Description();
+        }
+
+        @Override
+        public String getIconClassName() {
+            return "symbol-azure-secret plugin-azure-credentials";
+        }
+
         @POST
         public FormValidation doVerifyConfiguration(
                 @AncestorInPath Item owner,

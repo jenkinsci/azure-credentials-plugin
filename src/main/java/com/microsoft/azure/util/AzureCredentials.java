@@ -820,6 +820,16 @@ public class AzureCredentials extends AzureBaseCredentials {
             return "Azure Service Principal";
         }
 
+        @Override
+        public String getDescription() {
+            return Messages.AzureCredentials_Description();
+        }
+
+        @Override
+        public String getIconClassName() {
+            return "symbol-azure-service-principal plugin-azure-credentials";
+        }
+
         /**
          * The authentication that new credentials start with in the form: a client secret.
          */
