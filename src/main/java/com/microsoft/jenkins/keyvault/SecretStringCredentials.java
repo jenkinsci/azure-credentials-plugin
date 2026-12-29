@@ -45,6 +45,16 @@ public class SecretStringCredentials extends BaseSecretCredentials implements St
             return Messages.String_Credentials_Diaplay_Name();
         }
 
+        @Override
+        public String getDescription() {
+            return Messages.String_Credentials_Description();
+        }
+
+        @Override
+        public String getIconClassName() {
+            return "symbol-key-outline plugin-ionicons-api";
+        }
+
         @POST
         public FormValidation doVerifyConfiguration(
                 @AncestorInPath Item owner,

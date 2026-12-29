@@ -106,6 +106,16 @@ public class AzureImdsCredentials extends AbstractManagedIdentitiesCredentials {
             return "Azure Managed Identity";
         }
 
+        @Override
+        public String getDescription() {
+            return Messages.AzureImdsCredentials_Description();
+        }
+
+        @Override
+        public String getIconClassName() {
+            return "symbol-person-circle-outline plugin-ionicons-api";
+        }
+
         public ListBoxModel doFillAzureEnvNameItems() {
             ListBoxModel model = new ListBoxModel();
             model.add(AzureEnvUtil.Constants.ENV_AZURE);
