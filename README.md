@@ -85,6 +85,11 @@ Jenkins issues the ID tokens with the [OpenID Connect Provider plugin](https://p
      "audiences": ["api://AzureADTokenExchange"]
    }'
    ```
+
+   A user-assigned managed identity can be used instead of an app registration: add the federated credential to the
+   managed identity (**Settings** » **Federated credentials**, or `az identity federated-credential create` with
+   `--issuer`, `--subject` and `--audiences`) and use its client ID in step 3. System-assigned managed identities
+   cannot have federated credentials.
 3. Add an **Azure Service Principal** credential to the global credentials with the subscription, client and tenant IDs.
    Choose the **ID token (federated credential)** authentication and select the id token credential.
    **Verify Service Principal** checks that Entra ID accepts the token.
